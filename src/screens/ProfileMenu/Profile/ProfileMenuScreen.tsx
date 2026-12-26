@@ -345,16 +345,18 @@ export default function ProfileMenuScreen() {
         </View>
 
         {/* Sign Out / Sign In Action Row */}
-        <View style={styles.menuSection}>
-          <TouchableOpacity
-            style={styles.signOutRow}
-            activeOpacity={0.75}
-            onPress={handleLogoutPress}
-          >
-            <Image source={Icons.logout} style={styles.signOutIcon} />
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </TouchableOpacity>
-        </View>
+        {isAuthenticated && (
+          <View style={styles.menuSection}>
+            <TouchableOpacity
+              style={styles.signOutRow}
+              activeOpacity={0.75}
+              onPress={handleLogoutPress}
+            >
+              <Image source={Icons.logout} style={styles.signOutIcon} />
+              <Text style={styles.signOutText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* App Footer & Copyright */}
         <AppFooter bottomSpacing={20} />

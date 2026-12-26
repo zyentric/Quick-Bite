@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   StatusBar,
   KeyboardAvoidingView,
   Platform,
+  Animated,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, CommonActions } from '@react-navigation/native';
@@ -20,9 +21,11 @@ import { useThemeColors, ThemeColors } from '../../theme/colors';
 import { useUser } from '../../context/UserContext';
 import CustomAlert from '../../components/CustomAlert';
 import CustomLoader from '../../components/CustomLoader';
+import DobCalendarModal from '../../components/common/DobCalendarModal';
 import { API_URL } from '../../config/api';
 import Icons from '../../constants/icons';
 
+import { CalendarIcon } from '../../components/icons';
 import {
   EyeIcon,
   EyeOffIcon,
@@ -82,6 +85,44 @@ export default function SignUpScreen() {
   const { setRole, setUserId, saveTokens } = useUser();
 
   const [role, setRoleState] = useState<RoleType>('customer');
+  const [tabsContainerWidth, setTabsContainerWidth] = useState(0);
+  const tabSlideAnim = useRef(new Animated.Value(0)).current;
+  const contentSlideAnim = useRef(new Animated.Value(0)).current;
+  const contentOpacityAnim = useRef(new Animated.Value(1)).current;
+
+  const handleSelectRole = (nextRole: RoleType) => {
+    if (nextRole === role) return;
+    const prevIdx = ROLE_OPTIONS.findIndex((r) => r.key === role);
+    const nextIdx = ROLE_OPTIONS.findIndex((r) => r.key === nextRole);
+    const direction = nextIdx > prevIdx ? 1 : -1;
+
+    setRoleState(nextRole);
+
+    Animated.spring(tabSlideAnim, {
+      toValue: nextIdx,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 75,
+    }).start();
+
+    contentSlideAnim.setValue(direction * 28);
+    contentOpacityAnim.setValue(0.35);
+    Animated.parallel([
+      Animated.spring(contentSlideAnim, {
+        toValue: 0,
+        useNativeDriver: true,
+        friction: 9,
+        tension: 80,
+      }),
+      Animated.timing(contentOpacityAnim, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  const tabWidth = tabsContainerWidth > 10 ? (tabsContainerWidth - 10) / ROLE_OPTIONS.length : 0;
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
@@ -97,6 +138,72 @@ export default function SignUpScreen() {
   const [selectedCountry, setSelectedCountry] = useState(COUNTRY_CODES[0]);
   const [countryModalVisible, setCountryModalVisible] = useState(false);
 
+  const [dobCalendarVisible, setDobCalendarVisible] = useState(false);
+
+  // Email OTP Verification Modal States
+  const [otpModalVisible, setOtpModalVisible] = useState(false);
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const [focusedOtpIdx, setFocusedOtpIdx] = useState<number>(0);
+  const [otpError, setOtpError] = useState('');
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const otpInputsRef = useRef<Array<TextInput | null>>([]);
+  const otpScaleAnims = useRef(
+    Array.from({ length: 6 }, () => new Animated.Value(1))
+  ).current;
+
+  const otpCode = otpDigits.join('');
+
+  const triggerOtpBoxBounce = (idx: number) => {
+    otpScaleAnims[idx].setValue(0.88);
+    Animated.spring(otpScaleAnims[idx], {
+      toValue: 1,
+      useNativeDriver: true,
+      friction: 5,
+      tension: 140,
+    }).start();
+  };
+
+  const handleOtpChange = (text: string, idx: number) => {
+    setOtpError('');
+    const cleaned = text.replace(/\D/g, '');
+
+    // Handle paste of multiple digits
+    if (cleaned.length > 1) {
+      const nextDigits = ['', '', '', '', '', ''];
+      for (let i = 0; i < 6; i++) {
+        nextDigits[i] = cleaned[i] || '';
+        if (cleaned[i]) triggerOtpBoxBounce(i);
+      }
+      setOtpDigits(nextDigits);
+      const focusIdx = Math.min(5, cleaned.length - 1);
+      setFocusedOtpIdx(focusIdx);
+      otpInputsRef.current[focusIdx]?.focus();
+      return;
+    }
+
+    const nextDigits = [...otpDigits];
+    nextDigits[idx] = cleaned;
+    setOtpDigits(nextDigits);
+
+    if (cleaned) {
+      triggerOtpBoxBounce(idx);
+      if (idx < 5) {
+        setFocusedOtpIdx(idx + 1);
+        otpInputsRef.current[idx + 1]?.focus();
+      }
+    }
+  };
+
+  const handleOtpKeyPress = (key: string, idx: number) => {
+    if (key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+      const nextDigits = [...otpDigits];
+      nextDigits[idx - 1] = '';
+      setOtpDigits(nextDigits);
+      setFocusedOtpIdx(idx - 1);
+      otpInputsRef.current[idx - 1]?.focus();
+    }
+  };
+
   // Custom Alert Modal States
   const [alertVisible, setAlertVisible] = useState(false);
   const [alertTitle, setAlertTitle] = useState('');
@@ -107,6 +214,12 @@ export default function SignUpScreen() {
 
   const activeRoleData = ROLE_OPTIONS.find((r) => r.key === role) || ROLE_OPTIONS[0];
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const pwHasMinLen = password.length >= 6;
+  const pwHasUpper = /[A-Z]/.test(password);
+  const pwHasLower = /[a-z]/.test(password);
+  const pwHasNumber = /\d/.test(password);
+  const pwHasSpecial = /[^A-Za-z0-9]/.test(password);
+  const isPasswordStrong = pwHasMinLen && pwHasUpper && pwHasLower && pwHasNumber && pwHasSpecial;
   const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
   const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
@@ -142,8 +255,11 @@ export default function SignUpScreen() {
       return;
     }
 
-    if (password.length < 6) {
-      showCustomAlert('Weak Password', 'Password must be at least 6 characters long.');
+    if (!isPasswordStrong) {
+      showCustomAlert(
+        'Weak Password',
+        'Password must be at least 6 characters and include 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character.'
+      );
       return;
     }
 
@@ -159,6 +275,70 @@ export default function SignUpScreen() {
 
     setLoading(true);
     try {
+      const otpRes = await fetch(`${API_URL}/users/send-signup-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, name: trimmedName }),
+      });
+      const otpData = await otpRes.json();
+      if (!otpRes.ok) {
+        showCustomAlert('Verification Error', otpData.message || 'Could not send verification OTP.');
+        return;
+      }
+
+      setOtpDigits(['', '', '', '', '', '']);
+      setFocusedOtpIdx(0);
+      setOtpError('');
+      setOtpModalVisible(true);
+      setTimeout(() => {
+        otpInputsRef.current[0]?.focus();
+      }, 150);
+    } catch (error: any) {
+      showCustomAlert('Network Error', 'Network error: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setOtpError('');
+    try {
+      const res = await fetch(`${API_URL}/users/send-signup-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), name: fullName.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpError(data.message || 'Failed to resend OTP');
+      }
+    } catch (e: any) {
+      setOtpError(e?.message || 'Network error');
+    }
+  };
+
+  const handleVerifyOtpAndRegister = async () => {
+    const trimmedEmail = email.trim();
+    const trimmedName = fullName.trim();
+    if (otpCode.trim().length < 6) {
+      setOtpError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+
+    setOtpError('');
+    setVerifyingOtp(true);
+    try {
+      const verifyRes = await fetch(`${API_URL}/users/verify-signup-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmedEmail, otp: otpCode.trim() }),
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok) {
+        setOtpError(verifyData.message || 'Invalid OTP. Please try again.');
+        return;
+      }
+
       const response = await fetch(`${API_URL}/users/register`, {
         method: 'POST',
         headers: {
@@ -176,9 +356,12 @@ export default function SignUpScreen() {
 
       const resData = await response.json();
       if (!response.ok) {
+        setOtpModalVisible(false);
         showCustomAlert('Registration Error', resData.message || 'Registration failed');
         return;
       }
+
+      setOtpModalVisible(false);
 
       // Persist tokens and update auth state atomically
       if (resData.accessToken) {
@@ -202,9 +385,9 @@ export default function SignUpScreen() {
         })
       );
     } catch (error: any) {
-      showCustomAlert('Network Issue', 'Network error: ' + error.message);
+      setOtpError('Network error: ' + error.message);
     } finally {
-      setLoading(false);
+      setVerifyingOtp(false);
     }
   };
 
@@ -258,15 +441,37 @@ export default function SignUpScreen() {
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
           >
-            {/* Role Tabs */}
-            <View style={styles.roleTabsContainer}>
+            {/* Role Tabs with Smooth Sliding Indicator */}
+            <View
+              style={styles.roleTabsContainer}
+              onLayout={(e) => setTabsContainerWidth(e.nativeEvent.layout.width)}
+            >
+              {tabWidth > 0 && (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.roleTabSlider,
+                    {
+                      width: tabWidth,
+                      transform: [
+                        {
+                          translateX: tabSlideAnim.interpolate({
+                            inputRange: [0, 1, 2],
+                            outputRange: [0, tabWidth, tabWidth * 2],
+                          }),
+                        },
+                      ],
+                    },
+                  ]}
+                />
+              )}
               {ROLE_OPTIONS.map((opt) => {
                 const isSelected = role === opt.key;
                 return (
                   <TouchableOpacity
                     key={opt.key}
-                    style={[styles.roleTab, isSelected && styles.roleTabActive]}
-                    onPress={() => setRoleState(opt.key)}
+                    style={styles.roleTab}
+                    onPress={() => handleSelectRole(opt.key)}
                     activeOpacity={0.8}
                   >
                     <View style={styles.roleTabIconRow}>
@@ -292,7 +497,15 @@ export default function SignUpScreen() {
             </View>
 
             {/* Context Header */}
-            <View style={styles.contextHeader}>
+            <Animated.View
+              style={[
+                styles.contextHeader,
+                {
+                  opacity: contentOpacityAnim,
+                  transform: [{ translateX: contentSlideAnim }],
+                },
+              ]}
+            >
               <View style={styles.contextTitleRow}>
                 <Text style={styles.welcomeTitle}>Sign Up as {activeRoleData.title}</Text>
                 <View style={styles.roleBadge}>
@@ -300,7 +513,7 @@ export default function SignUpScreen() {
                 </View>
               </View>
               <Text style={styles.welcomeDesc}>{activeRoleData.subtitle}</Text>
-            </View>
+            </Animated.View>
 
             {/* Full Name */}
             <View style={styles.formGroup}>
@@ -373,8 +586,9 @@ export default function SignUpScreen() {
                   placeholder="98765 43210"
                   placeholderTextColor={colors.textMuted}
                   value={mobile}
-                  onChangeText={(text) => setMobile(text.replace(/[^0-9]/g, ''))}
+                  onChangeText={(text) => setMobile(text.replace(/[^0-9]/g, '').slice(0, 10))}
                   keyboardType="number-pad"
+                  maxLength={10}
                   selectionColor={colors.primary}
                   returnKeyType="next"
                 />
@@ -384,19 +598,16 @@ export default function SignUpScreen() {
             {/* Date of Birth */}
             <View style={styles.formGroup}>
               <Text style={styles.label}>Date of Birth (Optional)</Text>
-              <View style={styles.inputContainer}>
-                <TextInput
-                  style={[styles.input, { paddingLeft: 4 }]}
-                  placeholder="DD / MM / YYYY"
-                  placeholderTextColor={colors.textMuted}
-                  value={dob}
-                  onChangeText={handleDobChange}
-                  keyboardType="number-pad"
-                  maxLength={14}
-                  selectionColor={colors.primary}
-                  returnKeyType="next"
-                />
-              </View>
+              <TouchableOpacity
+                style={[styles.inputContainer, { justifyContent: 'space-between', minHeight: 54, paddingVertical: 14 }]}
+                onPress={() => setDobCalendarVisible(true)}
+                activeOpacity={0.8}
+              >
+                <Text style={{ fontSize: 15, fontWeight: '500', color: dob ? colors.inputText : colors.textMuted, paddingLeft: 4 }}>
+                  {dob || 'DD / MM / YYYY'}
+                </Text>
+                <CalendarIcon size={18} color={colors.primary} />
+              </TouchableOpacity>
             </View>
 
             {/* Password */}
@@ -429,6 +640,42 @@ export default function SignUpScreen() {
                   )}
                 </TouchableOpacity>
               </View>
+
+              {/* Live Strong Password Checklist */}
+              {password.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                  {[
+                    { label: '6+ chars', ok: pwHasMinLen },
+                    { label: 'A-Z', ok: pwHasUpper },
+                    { label: 'a-z', ok: pwHasLower },
+                    { label: '0-9', ok: pwHasNumber },
+                    { label: 'Special (!@#)', ok: pwHasSpecial },
+                  ].map((rule) => (
+                    <View
+                      key={rule.label}
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: 8,
+                        backgroundColor: rule.ok ? 'rgba(16, 185, 129, 0.14)' : colors.inputBackground,
+                        borderWidth: 1,
+                        borderColor: rule.ok ? '#10B981' : colors.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: rule.ok ? '#10B981' : colors.textMuted,
+                        }}
+                      >
+                        {rule.ok ? '✓ ' : '• '}
+                        {rule.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </View>
 
             {/* Confirm Password */}
@@ -499,43 +746,16 @@ export default function SignUpScreen() {
               <Text style={styles.signupButtonText}>Create {activeRoleData.title} Account</Text>
             </TouchableOpacity>
 
-            {/* Social Options */}
+            {/* Security Note */}
             <View style={styles.socialSection}>
               <View style={styles.dividerRow}>
                 <View style={styles.dividerLine} />
-                <Text style={styles.orText}>or register with</Text>
+                <Text style={styles.orText}>encrypted & secure</Text>
                 <View style={styles.dividerLine} />
               </View>
-
-              <View style={styles.socialIconsRow}>
-                <TouchableOpacity
-                  onPress={() =>
-                    showCustomAlert(
-                      'Google Sign Up',
-                      'Google registration will be enabled in an upcoming release.'
-                    )
-                  }
-                  style={styles.socialButton}
-                  activeOpacity={0.8}
-                >
-                  <Image source={Icons.google} style={styles.socialIconImg} />
-                  <Text style={styles.socialButtonText}>Google</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() =>
-                    showCustomAlert(
-                      'Facebook Sign Up',
-                      'Facebook registration will be enabled in an upcoming release.'
-                    )
-                  }
-                  style={styles.socialButton}
-                  activeOpacity={0.8}
-                >
-                  <Image source={Icons.facebook} style={styles.socialIconImg} />
-                  <Text style={styles.socialButtonText}>Facebook</Text>
-                </TouchableOpacity>
-              </View>
+              <Text style={{ textAlign: 'center', fontSize: 12, color: colors.textMuted, lineHeight: 18 }}>
+                Your account is protected with encrypted token sessions and Android native biometric verification.
+              </Text>
             </View>
 
             {/* Login Prompt */}
@@ -551,6 +771,147 @@ export default function SignUpScreen() {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+
+      {/* DOB Calendar Picker Modal */}
+      <DobCalendarModal
+        visible={dobCalendarVisible}
+        initialDob={dob}
+        onClose={() => setDobCalendarVisible(false)}
+        onConfirm={(val) => setDob(val)}
+      />
+
+      {/* Email OTP Verification Modal */}
+      <Modal
+        visible={otpModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setOtpModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { width: '92%', maxWidth: 390, borderRadius: 24, padding: 22 }]}>
+            <View
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 26,
+                backgroundColor: 'rgba(232, 93, 34, 0.12)',
+                justifyContent: 'center',
+                alignItems: 'center',
+                alignSelf: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <MailIcon color={colors.primary} size={24} />
+            </View>
+
+            <Text style={styles.modalTitle}>Verify Your Email</Text>
+            <Text style={{ fontSize: 13, color: colors.textMuted, textAlign: 'center', marginBottom: 18, lineHeight: 19 }}>
+              Enter the 6-digit verification code sent to{'\n'}
+              <Text style={{ fontWeight: '700', color: colors.text }}>{email.trim()}</Text>
+            </Text>
+
+            {/* 6 Separate Animated OTP Input Boxes */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginBottom: 12 }}>
+              {otpDigits.map((digit, idx) => {
+                const isFocused = focusedOtpIdx === idx;
+                const isFilled = digit.length > 0;
+                return (
+                  <Animated.View
+                    key={idx}
+                    style={{
+                      flex: 1,
+                      transform: [{ scale: otpScaleAnims[idx] }],
+                    }}
+                  >
+                    <TextInput
+                      ref={(el) => {
+                        otpInputsRef.current[idx] = el;
+                      }}
+                      style={{
+                        height: 52,
+                        borderRadius: 14,
+                        backgroundColor: isFocused
+                          ? 'rgba(232, 93, 34, 0.08)'
+                          : colors.inputBackground,
+                        borderWidth: isFocused || isFilled ? 2 : 1.2,
+                        borderColor: otpError
+                          ? colors.error
+                          : isFocused || isFilled
+                          ? colors.primary
+                          : colors.border,
+                        textAlign: 'center',
+                        fontSize: 20,
+                        fontWeight: '800',
+                        color: colors.text,
+                      }}
+                      value={digit}
+                      onFocus={() => setFocusedOtpIdx(idx)}
+                      onChangeText={(t) => handleOtpChange(t, idx)}
+                      onKeyPress={({ nativeEvent }) => handleOtpKeyPress(nativeEvent.key, idx)}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      selectionColor={colors.primary}
+                    />
+                  </Animated.View>
+                );
+              })}
+            </View>
+
+            {otpError ? (
+              <Text style={{ color: colors.error, fontSize: 12, fontWeight: '600', textAlign: 'center', marginBottom: 10 }}>
+                {otpError}
+              </Text>
+            ) : null}
+
+            <TouchableOpacity onPress={handleResendOtp} style={{ alignSelf: 'center', marginBottom: 18 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>Resend OTP</Text>
+            </TouchableOpacity>
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={[
+                  styles.modalCloseBtn,
+                  {
+                    flex: 1,
+                    marginTop: 0,
+                    height: 46,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    backgroundColor: colors.inputBackground,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                  },
+                ]}
+                onPress={() => setOtpModalVisible(false)}
+                disabled={verifyingOtp}
+              >
+                <Text style={[styles.modalCloseBtnText, { color: colors.textMuted }]}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.modalCloseBtn,
+                  {
+                    flex: 1.4,
+                    marginTop: 0,
+                    height: 46,
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                    backgroundColor: colors.primary,
+                    opacity: otpCode.length === 6 ? 1 : 0.7,
+                  },
+                ]}
+                onPress={handleVerifyOtpAndRegister}
+                disabled={verifyingOtp}
+              >
+                <Text style={[styles.modalCloseBtnText, { color: '#FFFFFF' }]}>
+                  {verifyingOtp ? 'Verifying...' : 'Verify & Create'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Country Picker Modal */}
       <Modal
@@ -673,6 +1034,7 @@ const getStyles = (colors: ThemeColors) =>
       paddingBottom: 40,
     },
     roleTabsContainer: {
+      position: 'relative',
       flexDirection: 'row',
       backgroundColor: colors.inputBackground,
       borderRadius: 16,
@@ -681,12 +1043,26 @@ const getStyles = (colors: ThemeColors) =>
       borderWidth: 1,
       borderColor: colors.border,
     },
+    roleTabSlider: {
+      position: 'absolute',
+      top: 4,
+      bottom: 4,
+      left: 4,
+      borderRadius: 12,
+      backgroundColor: colors.primary,
+      shadowColor: colors.primary,
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.25,
+      shadowRadius: 6,
+      elevation: 3,
+    },
     roleTab: {
       flex: 1,
       paddingVertical: 10,
       borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
+      zIndex: 1,
     },
     roleTabActive: {
       backgroundColor: colors.primary,

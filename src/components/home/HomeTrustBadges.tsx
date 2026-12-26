@@ -12,8 +12,8 @@ export default function HomeTrustBadges() {
   const trustItems = [
     {
       id: 'superfast',
-      title: 'Superfast Delivery',
-      subtitle: '⚡ 20–30 Mins • Live GPS Tracking',
+      title: 'Fast Delivery',
+      subtitle: '20–30 mins • Live tracking',
       tag: 'LIGHTNING FAST',
       tagBg: '#FEF3C7',
       tagColor: '#D97706',
@@ -23,8 +23,8 @@ export default function HomeTrustBadges() {
     },
     {
       id: 'safe',
-      title: '100% Safe & Clean',
-      subtitle: '🛡️ FSSAI Certified • Tamper-proof pack',
+      title: 'Safe & Hygienic',
+      subtitle: 'FSSAI certified • Sealed packaging',
       tag: 'HYGIENIC',
       tagBg: '#DCFCE7',
       tagColor: '#16A34A',
@@ -35,7 +35,7 @@ export default function HomeTrustBadges() {
     {
       id: 'easypay',
       title: 'Easy & Secure Pay',
-      subtitle: '💳 UPI, Cards, COD • Instant Refund',
+      subtitle: 'UPI, cards & cash on delivery',
       tag: 'ZERO HASSLE',
       tagBg: '#DBEAFE',
       tagColor: '#2563EB',

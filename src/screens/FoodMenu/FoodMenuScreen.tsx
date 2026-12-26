@@ -17,6 +17,7 @@ import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList, MenuItem } from '../../types';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
+import { useUser } from '../../context/UserContext';
 import { API_URL } from '../../config/api';
 import CustomAlert from '../../components/CustomAlert';
 import DashboardHeader from '../../components/DashboardHeader';
@@ -56,6 +57,7 @@ export default function FoodMenuScreen() {
 
   const colors = useThemeColors();
   const styles = getStyles(colors);
+  const { userProfile } = useUser();
 
   const showAlert = (title: string, message: string) => {
     setAlertTitle(title);
@@ -91,7 +93,12 @@ export default function FoodMenuScreen() {
     }
 
     try {
-      const url = `${API_URL}/menu-items?category=${encodeURIComponent(currentCategory)}&page=${pageNum}&limit=10&sort=${currentSort}`;
+      const defaultAddr =
+        userProfile?.savedAddresses?.find((a: any) => a.isDefault) || userProfile?.savedAddresses?.[0];
+      const userLat = defaultAddr?.latitude || 12.9352;
+      const userLng = defaultAddr?.longitude || 77.6245;
+
+      const url = `${API_URL}/menu-items?category=${encodeURIComponent(currentCategory)}&page=${pageNum}&limit=10&sort=${currentSort}&latitude=${userLat}&longitude=${userLng}&radius=50`;
       const response = await fetch(url);
       const data = await response.json();
 
@@ -211,6 +218,13 @@ export default function FoodMenuScreen() {
         item.name.toLowerCase().includes(sub) || item.description.toLowerCase().includes(sub);
       if (!matchSub) return false;
     }
+    if (route.params?.dietary) {
+      const diet = route.params.dietary.toLowerCase();
+      const itemIsVeg = (item as any).isVeg;
+      if (diet === 'veg' && itemIsVeg === false) return false;
+      if (diet === 'non-veg' && itemIsVeg !== false) return false;
+      if (diet === 'vegan' && item.category?.toLowerCase() !== 'vegan' && itemIsVeg === false) return false;
+    }
     return true;
   });
 
@@ -264,6 +278,7 @@ export default function FoodMenuScreen() {
               <ScrollView 
                 horizontal 
                 showsHorizontalScrollIndicator={false}
+                style={{ flexGrow: 0, flexShrink: 0 }}
                 contentContainerStyle={styles.categoriesContainer}
               >
                 {CATEGORIES.map((cat) => {
@@ -285,13 +300,15 @@ export default function FoodMenuScreen() {
                 })}
               </ScrollView>
 
-              {/* Sort By Filter */}
-              <View style={styles.sortRow}>
-                <Text style={styles.sortLabel}>Sort: <Text style={styles.sortHighlight}>{getSortLabel()}</Text></Text>
-                <TouchableOpacity style={styles.sortIconBtn} onPress={toggleSort}>
-                  <Image source={require('../../assets/sortby.png')} style={styles.sortIconImg} />
-                </TouchableOpacity>
-              </View>
+              {/* Sort By Filter (only when dishes exist) */}
+              {displayItems.length > 0 && (
+                <View style={styles.sortRow}>
+                  <Text style={styles.sortLabel}>Sort: <Text style={styles.sortHighlight}>{getSortLabel()}</Text></Text>
+                  <TouchableOpacity style={styles.sortIconBtn} onPress={toggleSort}>
+                    <Image source={require('../../assets/sortby.png')} style={styles.sortIconImg} />
+                  </TouchableOpacity>
+                </View>
+              )}
 
               {/* Active Filter Badges from Filter Screen */}
               {(route.params?.maxPrice || route.params?.minRating || route.params?.subCategory || route.params?.dietary) && (
@@ -341,6 +358,7 @@ export default function FoodMenuScreen() {
                 </View>
               ) : (
                 <ScrollView 
+                  style={{ flex: 1 }}
                   showsVerticalScrollIndicator={false} 
                   contentContainerStyle={styles.listContent}
                   onScroll={handleScroll}

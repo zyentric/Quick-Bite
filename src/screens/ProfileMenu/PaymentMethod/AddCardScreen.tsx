@@ -5,7 +5,35 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../../types';
 import { useThemeColors, ThemeColors } from '../../../theme/colors';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CreditCardIcon } from '../../../components/icons';
+import { useUser } from '../../../context/UserContext';
+import { API_URL } from '../../../config/api';
+import { authFetch } from '../../../utils/authFetch';
+import CustomAlert from '../../../components/CustomAlert';
+
+const getSavedCardsKey = (uid?: string | null) =>
+  uid ? `@quickbite_saved_cards_${uid}` : '@quickbite_saved_cards_guest';
+
+const detectCardBrand = (digits: string): string => {
+  if (digits.startsWith('4')) return 'Visa';
+  if (/^(5[1-5]|2[2-7])/.test(digits)) return 'Mastercard';
+  if (/^(60|65|81|82|508)/.test(digits)) return 'RuPay';
+  return 'Debit Card';
+};
+
+const formatCardNumber = (val: string): string => {
+  const digits = val.replace(/\D/g, '').slice(0, 16);
+  return digits.replace(/(\d{4})(?=\d)/g, '$1 ').trim();
+};
+
+const formatExpiry = (val: string): string => {
+  const digits = val.replace(/\D/g, '').slice(0, 4);
+  if (digits.length >= 3) {
+    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  }
+  return digits;
+};
 
 type AddCardNavigationProp = NativeStackNavigationProp<RootStackParamList, 'AddCard'>;
 
@@ -13,14 +41,77 @@ export default function AddCardScreen() {
   const navigation = useNavigation<AddCardNavigationProp>();
   const colors = useThemeColors();
   const styles = getStyles(colors);
-  
-  const [cardHolder, setCardHolder] = useState('User');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('04/28');
-  const [cvv, setCvv] = useState('0000');
+  const { userId, userProfile, refreshUserProfile } = useUser();
 
-  const handleSave = () => {
-    navigation.goBack();
+  const [cardHolder, setCardHolder] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [cvv, setCvv] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [alertState, setAlertState] = useState({ visible: false, title: '', message: '' });
+
+  const digitsOnly = cardNumber.replace(/\D/g, '');
+  const cardBrand = detectCardBrand(digitsOnly);
+
+  const handleSave = async () => {
+    if (!cardHolder.trim()) {
+      setAlertState({ visible: true, title: 'Required', message: 'Please enter the cardholder name.' });
+      return;
+    }
+    if (digitsOnly.length < 12) {
+      setAlertState({ visible: true, title: 'Invalid Card Number', message: 'Please enter a valid 12–16 digit card number.' });
+      return;
+    }
+    const expMatch = expiry.match(/^(0[1-9]|1[0-2])\/(\d{2})$/);
+    if (!expMatch) {
+      setAlertState({ visible: true, title: 'Invalid Expiry', message: 'Please enter a valid expiry date in MM/YY format.' });
+      return;
+    }
+    if (cvv.replace(/\D/g, '').length < 3) {
+      setAlertState({ visible: true, title: 'Invalid CVV', message: 'Please enter a valid 3 or 4 digit CVV.' });
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const newCard = {
+        id: `card_${Date.now()}`,
+        brand: cardBrand,
+        last4: digitsOnly.slice(-4),
+        holderName: cardHolder.trim(),
+        expiry,
+        isDefault: true,
+      };
+
+      const storageKey = getSavedCardsKey(userId);
+      const rawExisting = await AsyncStorage.getItem(storageKey);
+      const localExisting = rawExisting ? JSON.parse(rawExisting) : [];
+      const profileExisting = (userProfile as any)?.savedCards || [];
+      const existing = localExisting.length > 0 ? localExisting : profileExisting;
+      const updatedCards = [
+        newCard,
+        ...(Array.isArray(existing) ? existing.map((c: any) => ({ ...c, isDefault: false })) : []),
+      ];
+
+      await AsyncStorage.setItem(storageKey, JSON.stringify(updatedCards));
+
+      try {
+        await authFetch(`${API_URL}/users/profile`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ savedCards: updatedCards }),
+        });
+        refreshUserProfile();
+      } catch {
+        // Local storage already persisted
+      }
+
+      navigation.goBack();
+    } catch (e: any) {
+      setAlertState({ visible: true, title: 'Error', message: e?.message || 'Could not save card.' });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -50,9 +141,10 @@ export default function AddCardScreen() {
 
             <View style={styles.cardTopRow}>
               <View style={styles.cardChipPlaceholder} />
+              <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>{cardBrand}</Text>
             </View>
 
-            <Text style={styles.cardGraphicNumber}>{cardNumber || '000 000 000 00'}</Text>
+            <Text style={styles.cardGraphicNumber}>{cardNumber || '•••• •••• •••• ••••'}</Text>
 
             <View style={styles.cardGraphicFooter}>
               <View>
@@ -72,8 +164,11 @@ export default function AddCardScreen() {
             <Text style={styles.label}>Card holder name</Text>
             <TextInput 
               style={styles.textInput}
+              placeholder="e.g. Aarav Sharma"
+              placeholderTextColor="#999"
               value={cardHolder}
               onChangeText={setCardHolder}
+              autoCapitalize="words"
             />
           </View>
 
@@ -81,9 +176,12 @@ export default function AddCardScreen() {
             <Text style={styles.label}>Card Number</Text>
             <TextInput 
               style={styles.textInput}
+              placeholder="0000 0000 0000 0000"
+              placeholderTextColor="#999"
               value={cardNumber}
-              onChangeText={setCardNumber}
+              onChangeText={(t) => setCardNumber(formatCardNumber(t))}
               keyboardType="number-pad"
+              maxLength={19}
             />
           </View>
 
@@ -92,30 +190,44 @@ export default function AddCardScreen() {
               <Text style={styles.label}>Expiry Date</Text>
               <TextInput 
                 style={styles.textInput}
+                placeholder="MM/YY"
+                placeholderTextColor="#999"
                 value={expiry}
-                onChangeText={setExpiry}
+                onChangeText={(t) => setExpiry(formatExpiry(t))}
+                keyboardType="number-pad"
+                maxLength={5}
               />
             </View>
             <View style={[styles.formGroup, styles.halfWidth, { paddingLeft: 10 }]}>
               <Text style={styles.label}>CVV</Text>
               <TextInput 
                 style={styles.textInput}
+                placeholder="•••"
+                placeholderTextColor="#999"
                 value={cvv}
-                onChangeText={setCvv}
+                onChangeText={(t) => setCvv(t.replace(/\D/g, '').slice(0, 4))}
                 keyboardType="number-pad"
+                maxLength={4}
                 secureTextEntry
               />
             </View>
           </View>
 
           <View style={styles.buttonContainer}>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-              <Text style={styles.saveBtnText}>Save Card</Text>
+            <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
+              <Text style={styles.saveBtnText}>{saving ? 'Saving...' : 'Save Card'}</Text>
             </TouchableOpacity>
           </View>
 
         </ScrollView>
       </View>
+
+      <CustomAlert
+        visible={alertState.visible}
+        title={alertState.title}
+        message={alertState.message}
+        onClose={() => setAlertState({ visible: false, title: '', message: '' })}
+      />
     </SafeAreaView>
   );
 }

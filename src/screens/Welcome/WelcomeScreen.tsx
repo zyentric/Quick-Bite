@@ -80,19 +80,24 @@ export default function WelcomeScreen() {
 
           <Text style={styles.brandTagline}>HYPER-LOCAL • FRESH • 10 KM RANGE</Text>
 
-          {/* Social Proof Trust Badge */}
+          {/* Security & Platform Trust Badge */}
           <View style={styles.trustBadge}>
             <View style={styles.trustStarBadge}>
               <CheckIcon color="#10B981" size={14} />
             </View>
-            <Text style={styles.trustText}>4.9 Star Rated • 10,000+ Local Meals Delivered</Text>
+            <Text style={styles.trustText}>Native Biometric Security • Live Order Tracking</Text>
           </View>
         </View>
 
-        {/* Roles Quick Pill Bar */}
+        {/* Interactive Roles Quick Pill Bar */}
         <View style={styles.rolesBar}>
           {ROLES_INFO.map((r, i) => (
-            <View key={i} style={styles.roleCardPill}>
+            <TouchableOpacity
+              key={i}
+              style={styles.roleCardPill}
+              onPress={() => navigation.navigate('SignUp')}
+              activeOpacity={0.8}
+            >
               <View style={styles.roleIconWrapper}>
                 {r.icon === 'customer' ? (
                   <UserIcon color="#F7C653" size={16} />
@@ -106,7 +111,7 @@ export default function WelcomeScreen() {
                 <Text style={styles.roleTitle}>{r.title}</Text>
                 <Text style={styles.roleSub}>{r.subtitle}</Text>
               </View>
-            </View>
+            </TouchableOpacity>
           ))}
         </View>
 
@@ -132,7 +137,7 @@ export default function WelcomeScreen() {
             onPress={() => navigation.navigate('Login')}
             activeOpacity={0.85}
           >
-            <Text style={styles.loginButtonText}>Sign In to Account</Text>
+            <Text style={styles.loginButtonText}>Sign In</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -140,7 +145,7 @@ export default function WelcomeScreen() {
             onPress={() => navigation.navigate('SignUp')}
             activeOpacity={0.85}
           >
-            <Text style={styles.signupButtonText}>Create New Account</Text>
+            <Text style={styles.signupButtonText}>Create Free Account</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

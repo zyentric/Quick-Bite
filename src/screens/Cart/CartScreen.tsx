@@ -28,7 +28,7 @@ export default function CartScreen() {
   const { cartItems, totalPrice, totalItems, updateQuantity, clearCart, isHydrated } = useCart();
   const { isAuthenticated } = useUser();
 
-  const taxAndFees = cartItems.length > 0 ? 5.0 : 0;
+  const taxAndFees = cartItems.length > 0 ? 15.0 : 0;
   const deliveryFee = cartItems.length > 0 ? (totalPrice > 499 ? 0 : 25.0) : 0;
   const finalTotal = totalPrice + taxAndFees + deliveryFee;
 

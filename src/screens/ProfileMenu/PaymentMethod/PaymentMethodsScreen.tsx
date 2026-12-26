@@ -1,12 +1,31 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Modal, Image, StatusBar } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../../types';
 import { useThemeColors, ThemeColors } from '../../../theme/colors';
 import { useUser } from '../../../context/UserContext';
-import { LockIcon } from '../../../components/icons';
+import { API_URL } from '../../../config/api';
+import { authFetch } from '../../../utils/authFetch';
+import { LockIcon, TrashIcon, CheckCircleIcon } from '../../../components/icons';
+
+const getSavedCardsKey = (uid?: string | null) =>
+  uid ? `@quickbite_saved_cards_${uid}` : '@quickbite_saved_cards_guest';
+const getSavedUpiKey = (uid?: string | null) =>
+  uid ? `@quickbite_saved_upi_${uid}` : '@quickbite_saved_upi_guest';
+const getSelectedMethodKey = (uid?: string | null) =>
+  uid ? `@quickbite_selected_payment_method_${uid}` : '@quickbite_selected_payment_method_guest';
+
+interface SavedCard {
+  id: string;
+  brand: string;
+  last4: string;
+  holderName: string;
+  expiry: string;
+  isDefault?: boolean;
+}
 
 type PaymentMethodsNavigationProp = NativeStackNavigationProp<RootStackParamList, 'PaymentMethods'>;
 
@@ -19,12 +38,92 @@ export default function PaymentMethodsScreen() {
   const navigation = useNavigation<PaymentMethodsNavigationProp>();
   const colors = useThemeColors();
   const styles = getStyles(colors);
-  const { isAuthenticated } = useUser();
-  
-  const [selectedId, setSelectedId] = useState<string>('1');
+  const { isAuthenticated, userId, userProfile, refreshUserProfile } = useUser();
+
+  const [selectedId, setSelectedId] = useState<string>('cod');
+  const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
   const [upiModalVisible, setUpiModalVisible] = useState(false);
   const [upiId, setUpiId] = useState('');
   const [tempUpiId, setTempUpiId] = useState('');
+
+  useFocusEffect(
+    useCallback(() => {
+      const loadMethods = async () => {
+        try {
+          const [cardsRaw, upiRaw, selRaw] = await Promise.all([
+            AsyncStorage.getItem(getSavedCardsKey(userId)),
+            AsyncStorage.getItem(getSavedUpiKey(userId)),
+            AsyncStorage.getItem(getSelectedMethodKey(userId)),
+          ]);
+          const localCards: SavedCard[] = cardsRaw ? JSON.parse(cardsRaw) : [];
+          const profileCards: SavedCard[] = (userProfile as any)?.savedCards || [];
+          const mergedCards = profileCards.length > 0 ? profileCards : localCards;
+          setSavedCards(Array.isArray(mergedCards) ? mergedCards : []);
+
+          const resolvedUpi = upiRaw || (userProfile as any)?.savedUpiId || '';
+          setUpiId(resolvedUpi);
+
+          if (selRaw) {
+            setSelectedId(selRaw);
+          } else if (mergedCards.length > 0) {
+            setSelectedId(mergedCards[0].id);
+          }
+        } catch {
+          // noop
+        }
+      };
+      loadMethods();
+    }, [userId, userProfile])
+  );
+
+  const handleSelectMethod = async (id: string) => {
+    setSelectedId(id);
+    await AsyncStorage.setItem(getSelectedMethodKey(userId), id).catch(() => {});
+  };
+
+  const handleDeleteCard = async (cardId: string) => {
+    const updated = savedCards.filter((c) => c.id !== cardId);
+    setSavedCards(updated);
+    await AsyncStorage.setItem(getSavedCardsKey(userId), JSON.stringify(updated)).catch(() => {});
+    if (selectedId === cardId) {
+      const fallbackId = updated[0]?.id || 'cod';
+      handleSelectMethod(fallbackId);
+    }
+    try {
+      await authFetch(`${API_URL}/users/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ savedCards: updated }),
+      });
+      refreshUserProfile();
+    } catch {
+      // noop
+    }
+  };
+
+  const trimmedTempUpi = tempUpiId.trim();
+  const hasNoSpaces = tempUpiId.length > 0 && !/\s/.test(tempUpiId);
+  const hasAtHandle = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(trimmedTempUpi);
+  const isUpiValid = hasNoSpaces && hasAtHandle;
+
+  const handleSaveUpi = async () => {
+    if (!isUpiValid) return;
+    const trimmed = trimmedTempUpi;
+    setUpiId(trimmed);
+    setUpiModalVisible(false);
+    await AsyncStorage.setItem(getSavedUpiKey(userId), trimmed).catch(() => {});
+    handleSelectMethod('upi');
+    try {
+      await authFetch(`${API_URL}/users/profile`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ savedUpiId: trimmed }),
+      });
+      refreshUserProfile();
+    } catch {
+      // noop
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -52,38 +151,80 @@ export default function PaymentMethodsScreen() {
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             
             <View style={styles.listContainer}>
-              {PAYMENT_METHODS.map((item, index) => {
-                const isSelected = selectedId === item.id;
+              {savedCards.map((card) => {
+                const isSelected = selectedId === card.id;
                 return (
-                  <View key={item.id}>
-                    <TouchableOpacity 
+                  <View key={card.id}>
+                    <TouchableOpacity
                       style={styles.paymentRow}
                       activeOpacity={0.7}
-                      onPress={() => {
-                        setSelectedId(item.id);
-                        if (item.id === '2') {
-                          setTempUpiId(upiId);
-                          setUpiModalVisible(true);
-                        }
-                      }}
+                      onPress={() => handleSelectMethod(card.id)}
                     >
                       <View style={styles.iconContainer}>
-                        {item.isCard ? (
-                          <Image source={require('../../../assets/card.png')} style={styles.paymentIconImg} />
-                        ) : (
-                          <View style={styles.upiBadge}><Text style={styles.upiBadgeText}>UPI</Text></View>
-                        )}
+                        <Image source={require('../../../assets/card.png')} style={styles.paymentIconImg} />
                       </View>
-                      <Text style={styles.paymentTitle}>{item.id === '2' && upiId ? upiId : item.title}</Text>
-                      
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.paymentTitle}>
+                          {card.brand} •••• {card.last4}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                          {card.holderName} • Exp {card.expiry}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => handleDeleteCard(card.id)}
+                        style={{ padding: 6, marginRight: 6 }}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <TrashIcon size={16} color={colors.textMuted} />
+                      </TouchableOpacity>
                       <View style={[styles.radioOutline, isSelected && styles.radioActiveOutline]}>
                         {isSelected && <View style={styles.radioInner} />}
                       </View>
                     </TouchableOpacity>
-                    {index < PAYMENT_METHODS.length - 1 && <View style={styles.separator} />}
+                    <View style={styles.separator} />
                   </View>
                 );
               })}
+
+              {/* UPI ID Row */}
+              <TouchableOpacity
+                style={styles.paymentRow}
+                activeOpacity={0.7}
+                onPress={() => {
+                  setTempUpiId(upiId);
+                  setUpiModalVisible(true);
+                }}
+              >
+                <View style={styles.iconContainer}>
+                  <View style={styles.upiBadge}><Text style={styles.upiBadgeText}>UPI</Text></View>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.paymentTitle}>{upiId || 'UPI ID'}</Text>
+                  <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                    {upiId ? 'Tap to edit saved UPI ID' : 'Tap to link Google Pay / PhonePe / Paytm'}
+                  </Text>
+                </View>
+                <View style={[styles.radioOutline, selectedId === 'upi' && styles.radioActiveOutline]}>
+                  {selectedId === 'upi' && <View style={styles.radioInner} />}
+                </View>
+              </TouchableOpacity>
+              <View style={styles.separator} />
+
+              {/* Cash on Delivery Row */}
+              <TouchableOpacity
+                style={styles.paymentRow}
+                activeOpacity={0.7}
+                onPress={() => handleSelectMethod('cod')}
+              >
+                <View style={styles.iconContainer}>
+                  <Image source={require('../../../assets/card.png')} style={styles.paymentIconImg} />
+                </View>
+                <Text style={styles.paymentTitle}>Cash on Delivery</Text>
+                <View style={[styles.radioOutline, selectedId === 'cod' && styles.radioActiveOutline]}>
+                  {selectedId === 'cod' && <View style={styles.radioInner} />}
+                </View>
+              </TouchableOpacity>
             </View>
 
             <View style={styles.addButtonContainer}>
@@ -100,28 +241,61 @@ export default function PaymentMethodsScreen() {
       </View>
 
       {/* UPI Input Modal */}
-      <Modal visible={upiModalVisible} transparent={true} animationType="fade">
+      <Modal visible={upiModalVisible} transparent={true} animationType="fade" onRequestClose={() => setUpiModalVisible(false)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Enter UPI ID</Text>
             <TextInput
               style={styles.upiInput}
-              placeholder="e.g. username@upi"
+              placeholder="e.g. username@okaxis"
               value={tempUpiId}
               onChangeText={setTempUpiId}
               autoCapitalize="none"
+              autoCorrect={false}
               placeholderTextColor="#999"
             />
+
+            {/* Live UPI Validation Checks */}
+            <View style={{ marginBottom: 14, gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: hasNoSpaces ? '#10B981' : colors.textMuted }}>
+                  {hasNoSpaces ? '✓' : '•'} No spaces
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: hasAtHandle ? '#10B981' : colors.textMuted }}>
+                  {hasAtHandle ? '✓' : '•'} Valid format (name@bankhandle)
+                </Text>
+              </View>
+              {isUpiValid && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 10,
+                    marginTop: 2,
+                  }}
+                >
+                  <CheckCircleIcon size={15} color="#10B981" />
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#10B981' }}>
+                    Looks good! Valid UPI ID format
+                  </Text>
+                </View>
+              )}
+            </View>
+
             <View style={styles.modalActions}>
               <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setUpiModalVisible(false)}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity 
-                style={styles.modalSaveBtn} 
-                onPress={() => { 
-                  setUpiId(tempUpiId); 
-                  setUpiModalVisible(false); 
-                }}
+                style={[styles.modalSaveBtn, !isUpiValid && { opacity: 0.5 }]} 
+                onPress={handleSaveUpi}
+                disabled={!isUpiValid}
               >
                 <Text style={styles.modalSaveText}>Save</Text>
               </TouchableOpacity>

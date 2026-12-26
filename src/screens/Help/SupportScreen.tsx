@@ -28,7 +28,27 @@ export default function SupportScreen() {
   const styles = getStyles(colors);
   
   const [inputText, setInputText] = useState('');
-  const [messages, _setMessages] = useState<Message[]>(INITIAL_MESSAGES);
+  const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
+
+  const handleSendMessage = (customText?: string) => {
+    const text = (customText ?? inputText).trim();
+    if (!text) return;
+
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const userMsg: Message = { id: `u_${Date.now()}`, text, sender: 'user', time: now };
+
+    const lower = text.toLowerCase();
+    let reply = 'Thanks for reaching out! Our support team has received your message and will follow up shortly.';
+    if (lower.includes('not received') || lower.includes('late')) {
+      reply = 'We apologize for the delay! You can track your live driver location from My Orders → Track Driver, or call the restaurant directly from Order Details.';
+    } else if (lower.includes('issue') || lower.includes('refund') || lower.includes('cancel')) {
+      reply = 'For order issues or refunds, please open My Orders → Select Order → Cancel / Leave Review, or email support@quickbite.app with your Order ID.';
+    }
+
+    const botMsg: Message = { id: `b_${Date.now() + 1}`, text: reply, sender: 'bot', time: now };
+    setMessages((prev) => [...prev, userMsg, botMsg]);
+    if (!customText) setInputText('');
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -69,10 +89,16 @@ export default function SupportScreen() {
                   {/* Render Quick Replies for the last bot message */}
                   {!isUser && msg.id === '4' && (
                     <View style={styles.quickRepliesContainer}>
-                      <TouchableOpacity style={[styles.quickReplyBtn, styles.quickReplyBtnActive]}>
+                      <TouchableOpacity
+                        style={[styles.quickReplyBtn, styles.quickReplyBtnActive]}
+                        onPress={() => handleSendMessage('Order issues')}
+                      >
                         <Text style={[styles.quickReplyText, styles.quickReplyTextActive]}>Order issues</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={[styles.quickReplyBtn, styles.quickReplyBtnOutline]}>
+                      <TouchableOpacity
+                        style={[styles.quickReplyBtn, styles.quickReplyBtnOutline]}
+                        onPress={() => handleSendMessage('Order not received')}
+                      >
                         <Text style={[styles.quickReplyText, styles.quickReplyTextOutline]}>Order not received</Text>
                       </TouchableOpacity>
                     </View>
@@ -101,7 +127,7 @@ export default function SupportScreen() {
             <TouchableOpacity style={styles.iconBtn}>
               <Image source={require('../../assets/mic.png')} style={styles.iconImg} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sendBtn}>
+            <TouchableOpacity style={styles.sendBtn} onPress={() => handleSendMessage()}>
               <Image source={require('../../assets/send.png')} style={styles.sendIconImg} />
             </TouchableOpacity>
           </View>

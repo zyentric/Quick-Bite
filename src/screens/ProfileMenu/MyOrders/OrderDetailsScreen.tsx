@@ -160,8 +160,8 @@ export default function OrderDetailsScreen() {
     (sum: number, i: RawOrderItem) => sum + (i.menuItem?.price || i.price || 0) * (i.quantity || 1),
     0
   );
-  const deliveryFee = order?.totalAmount && subtotal ? Math.max(0, order.totalAmount - subtotal - 5) : 25;
-  const grandTotal = order?.totalAmount || order?.price || subtotal + deliveryFee + 5;
+  const deliveryFee = order?.totalAmount && subtotal ? Math.max(0, order.totalAmount - subtotal - 15) : 25;
+  const grandTotal = order?.totalAmount || order?.price || subtotal + deliveryFee + 15;
 
   const deliveryAddress =
     order?.deliveryAddress?.address ||
@@ -173,15 +173,18 @@ export default function OrderDetailsScreen() {
     if (items.length > 0) {
       items.forEach((item: RawOrderItem) => {
         const m = item.menuItem || (item as any);
-        addToCart({
-          id: m?.id || m?._id || 'item',
-          name: m?.name || 'Delicious Dish',
-          price: m?.price || 150,
-          description: m?.description || '',
-          image: m?.image || FALLBACK_IMAGE,
-          rating: m?.rating || 4.8,
-          category: m?.category || 'Special',
-        });
+        const qty = item.quantity || 1;
+        for (let i = 0; i < qty; i++) {
+          addToCart({
+            id: m?.id || m?._id || 'item',
+            name: m?.name || 'Delicious Dish',
+            price: m?.price || 150,
+            description: m?.description || '',
+            image: m?.image || FALLBACK_IMAGE,
+            rating: m?.rating || 4.8,
+            category: m?.category || 'Special',
+          });
+        }
       });
     }
     navigation.navigate('Cart');
@@ -303,8 +306,8 @@ export default function OrderDetailsScreen() {
             )}
           </View>
 
-          {/* Assigned Delivery Partner (if assigned) */}
-          {order?.deliveryMan && (
+          {/* Assigned Delivery Partner (only for active orders) */}
+          {isActive && order?.deliveryMan && (
             <View style={styles.sectionCard}>
               <View style={styles.sectionHeaderRow}>
                 <FastDeliveryIcon size={18} color={colors.primary} />
@@ -322,32 +325,51 @@ export default function OrderDetailsScreen() {
                       : order.deliveryMan.vehicleType || 'Verified Partner'}
                   </Text>
                 </View>
-                <View style={styles.riderBtnGroup}>
-                  <TouchableOpacity
-                    style={styles.riderChatMiniBtn}
-                    onPress={() =>
-                      navigation.navigate('Chat', {
-                        orderId: (order?._id || order?.id || orderId) as string,
-                        recipientName: order.deliveryMan?.name || 'Delivery Partner',
-                        recipientRole: 'delivery_man',
-                      })
-                    }
-                    activeOpacity={0.8}
-                  >
-                    <ChatBubbleIcon size={12} color="#FFFFFF" />
-                    <Text style={styles.riderCallMiniText}>Chat</Text>
-                  </TouchableOpacity>
-                  {order.deliveryMan?.phone && (
+                {isActive && (
+                  <View style={styles.riderBtnGroup}>
                     <TouchableOpacity
-                      style={styles.riderCallMiniBtn}
-                      onPress={() => Linking.openURL(`tel:${order.deliveryMan?.phone}`)}
+                      style={styles.riderChatMiniBtn}
+                      onPress={() =>
+                        navigation.navigate('Chat', {
+                          orderId: (order?._id || order?.id || orderId) as string,
+                          recipientName: order.deliveryMan?.name || 'Delivery Partner',
+                          recipientRole: 'delivery_man',
+                        })
+                      }
                       activeOpacity={0.8}
                     >
-                      <PhoneCallIcon size={12} color="#FFFFFF" />
-                      <Text style={styles.riderCallMiniText}>Call</Text>
+                      <ChatBubbleIcon size={12} color="#FFFFFF" />
+                      <Text style={styles.riderCallMiniText}>Chat</Text>
                     </TouchableOpacity>
-                  )}
-                </View>
+                    {order.deliveryMan?.phone && (
+                      <TouchableOpacity
+                        style={styles.riderCallMiniBtn}
+                        onPress={() => Linking.openURL(`tel:${order.deliveryMan?.phone}`)}
+                        activeOpacity={0.8}
+                      >
+                        <PhoneCallIcon size={12} color="#FFFFFF" />
+                        <Text style={styles.riderCallMiniText}>Call</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* Delivery PIN Card (for active orders) */}
+          {isActive && order?.deliveryPin && (
+            <View style={[styles.sectionCard, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+              <View style={{ flex: 1, marginRight: 12 }}>
+                <Text style={styles.sectionHeading}>Delivery Verification PIN</Text>
+                <Text style={styles.kitchenChatSubtitle}>
+                  Share this 4-digit PIN with your delivery partner upon arrival.
+                </Text>
+              </View>
+              <View style={{ backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 10 }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800', letterSpacing: 3 }}>
+                  {order.deliveryPin}
+                </Text>
               </View>
             </View>
           )}
@@ -462,8 +484,8 @@ export default function OrderDetailsScreen() {
                 onPress={() =>
                   navigation.navigate('DeliveryTime', {
                     orderId: orderId || order?.id,
-                    destLat: order?.deliveryAddress?.lat,
-                    destLng: order?.deliveryAddress?.lng,
+                    destLat: (order?.deliveryAddress as any)?.latitude ?? order?.deliveryAddress?.lat,
+                    destLng: (order?.deliveryAddress as any)?.longitude ?? order?.deliveryAddress?.lng,
                     addressLabel: order?.deliveryAddress?.label || order?.deliveryAddress?.address,
                     initialPin: order?.deliveryPin,
                   })

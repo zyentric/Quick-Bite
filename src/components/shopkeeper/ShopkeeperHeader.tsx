@@ -7,6 +7,8 @@ import { ChefHatIcon, StoreFrontIcon } from '../icons/ShopkeeperIcons';
 interface ShopkeeperHeaderProps {
   storeName: string;
   ownerName: string;
+  ownerPhone?: string;
+  ownerDob?: string;
   isOpen: boolean;
   onToggleStatus: () => void;
   newOrdersCount: number;
@@ -14,12 +16,15 @@ interface ShopkeeperHeaderProps {
   readyCount: number;
   totalRevenue: number;
   onOpenStoreModal: () => void;
+  onOpenMenuPress?: () => void;
   onLogoutPress: () => void;
 }
 
 export default function ShopkeeperHeader({
   storeName,
   ownerName,
+  ownerPhone,
+  ownerDob,
   isOpen = true,
   onToggleStatus,
   newOrdersCount,
@@ -27,6 +32,7 @@ export default function ShopkeeperHeader({
   readyCount,
   totalRevenue,
   onOpenStoreModal,
+  onOpenMenuPress,
   onLogoutPress,
 }: ShopkeeperHeaderProps) {
   const colors = useThemeColors();
@@ -54,6 +60,15 @@ export default function ShopkeeperHeader({
             <Text style={styles.storeTitle} numberOfLines={1}>
               {storeName || ownerName || 'My Kitchen'}
             </Text>
+
+            {/* Partner Contact & DOB Info */}
+            {(ownerPhone || ownerDob) ? (
+              <Text style={styles.ownerMetaText} numberOfLines={1}>
+                {[ownerPhone ? `Ph: ${ownerPhone}` : '', ownerDob ? `DOB: ${ownerDob}` : '']
+                  .filter(Boolean)
+                  .join('  •  ')}
+              </Text>
+            ) : null}
 
             {/* Status Toggle Directly Below Store Name */}
             <TouchableOpacity
@@ -129,6 +144,22 @@ export default function ShopkeeperHeader({
           <Text style={styles.kpiLabel}>Dispatched</Text>
         </View>
       </View>
+
+      {/* Quick Actions Row */}
+      <View style={styles.quickActionRow}>
+        {onOpenMenuPress ? (
+          <TouchableOpacity style={styles.quickActionBtn} onPress={onOpenMenuPress} activeOpacity={0.85}>
+            <Text style={styles.quickActionBtnText}>Manage Menu</Text>
+          </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity
+          style={[styles.quickActionBtn, styles.quickActionBtnOutline]}
+          onPress={onOpenStoreModal}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.quickActionBtnOutlineText}>Store Profile & Timing</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -193,6 +224,12 @@ const getStyles = (colors: ThemeColors) =>
       color: '#FFFFFF',
       letterSpacing: 0.2,
       marginBottom: 4,
+    },
+    ownerMetaText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: 'rgba(255, 255, 255, 0.72)',
+      marginBottom: 6,
     },
     statusPill: {
       flexDirection: 'row',
@@ -297,5 +334,33 @@ const getStyles = (colors: ThemeColors) =>
       width: 1,
       height: 24,
       backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    },
+    quickActionRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 14,
+    },
+    quickActionBtn: {
+      flex: 1,
+      backgroundColor: '#FFC72C',
+      paddingVertical: 10,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    quickActionBtnText: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: '#1E1B18',
+    },
+    quickActionBtnOutline: {
+      backgroundColor: 'rgba(255, 255, 255, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.22)',
+    },
+    quickActionBtnOutlineText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: '#FFFFFF',
     },
   });

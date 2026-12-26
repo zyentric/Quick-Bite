@@ -10,6 +10,8 @@ import {
 
 interface DeliveryHeaderProps {
   partnerName: string;
+  partnerPhone?: string;
+  partnerDob?: string;
   vehicleNumber?: string;
   verificationStatus?: 'unverified' | 'pending' | 'verified' | 'rejected';
   isOnline?: boolean;
@@ -23,6 +25,8 @@ interface DeliveryHeaderProps {
 
 export default function DeliveryHeader({
   partnerName,
+  partnerPhone,
+  partnerDob,
   vehicleNumber,
   verificationStatus = 'verified',
   isOnline = true,
@@ -77,6 +81,15 @@ export default function DeliveryHeader({
             <Text style={styles.partnerName} numberOfLines={1}>
               {partnerName}
             </Text>
+
+            {/* Partner Contact & DOB Info */}
+            {(partnerPhone || partnerDob) ? (
+              <Text style={styles.partnerMetaText} numberOfLines={1}>
+                {[partnerPhone ? `Ph: ${partnerPhone}` : '', partnerDob ? `DOB: ${partnerDob}` : '']
+                  .filter(Boolean)
+                  .join('  •  ')}
+              </Text>
+            ) : null}
 
             {/* Status Toggle Directly Below Name */}
             <TouchableOpacity
@@ -225,6 +238,12 @@ const getStyles = (colors: ThemeColors) =>
       color: '#FFFFFF',
       letterSpacing: 0.2,
       marginBottom: 4,
+    },
+    partnerMetaText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: 'rgba(255, 255, 255, 0.72)',
+      marginBottom: 6,
     },
     statusPill: {
       flexDirection: 'row',

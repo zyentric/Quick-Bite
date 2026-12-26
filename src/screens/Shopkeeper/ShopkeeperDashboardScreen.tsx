@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   BackHandler,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect, CommonActions } from '@react-navigation/native';
@@ -248,6 +249,17 @@ export default function ShopkeeperDashboardScreen() {
     }
   };
 
+  const confirmRejectOrder = (orderId: string) => {
+    Alert.alert(
+      'Decline Order',
+      'Are you sure you want to decline this order? The customer will be notified.',
+      [
+        { text: 'Keep Order', style: 'cancel' },
+        { text: 'Decline', style: 'destructive', onPress: () => handleUpdateStatus(orderId, 'Cancelled') },
+      ]
+    );
+  };
+
   // Toggle Store Online/Offline
   const handleToggleStoreStatus = async () => {
     const currentStatus = myRestaurant?.isOpen ?? userProfile?.isOnline ?? true;
@@ -255,21 +267,31 @@ export default function ShopkeeperDashboardScreen() {
     try {
       if (myRestaurant?.id || (myRestaurant as any)?._id) {
         const restId = myRestaurant.id || (myRestaurant as any)._id;
-        await authFetch(`${API_URL}/restaurants/${restId}`, {
+        const restRes = await authFetch(`${API_URL}/restaurants/${restId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ isOpen: nextStatus, isAcceptingOrders: nextStatus }),
         });
+        if (!restRes.ok) {
+          const err = await restRes.json().catch(() => ({}));
+          showAlert('Update Failed', err.message || 'Could not update restaurant status.');
+          return;
+        }
         setMyRestaurant((prev: any) => (prev ? { ...prev, isOpen: nextStatus, isAcceptingOrders: nextStatus } : null));
       }
-      await authFetch(`${API_URL}/users/profile`, {
+      const userRes = await authFetch(`${API_URL}/users/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isOnline: nextStatus }),
       });
+      if (!userRes.ok) {
+        const err = await userRes.json().catch(() => ({}));
+        showAlert('Update Failed', err.message || 'Could not update online status.');
+        return;
+      }
       refreshUserProfile();
       showAlert(
-        nextStatus ? 'Kitchen is Live 🟢' : 'Kitchen Paused 🔴',
+        nextStatus ? 'Kitchen is Live' : 'Kitchen Paused',
         nextStatus
           ? 'Your restaurant is now OPEN and accepting live customer orders.'
           : 'Your restaurant is now CLOSED. No new orders will arrive.'
@@ -295,8 +317,9 @@ export default function ShopkeeperDashboardScreen() {
       : historyList;
 
   // Calculate Today's Total Sales
+  const todayStr = new Date().toDateString();
   const totalSales = [...activeOrders, ...historyOrders]
-    .filter((o) => o.status !== 'Cancelled')
+    .filter((o) => o.status !== 'Cancelled' && new Date(o.createdAt).toDateString() === todayStr)
     .reduce((sum, o) => sum + o.totalAmount, 0);
 
   return (
@@ -317,6 +340,8 @@ export default function ShopkeeperDashboardScreen() {
         <ShopkeeperHeader
           storeName={myRestaurant?.name || userProfile?.name || 'QuickBite Kitchen'}
           ownerName={userProfile?.name || 'Store Owner'}
+          ownerPhone={userProfile?.phone || myRestaurant?.phone}
+          ownerDob={userProfile?.dob}
           isOpen={myRestaurant?.isOpen ?? userProfile?.isOnline ?? true}
           onToggleStatus={handleToggleStoreStatus}
           newOrdersCount={pendingList.length}
@@ -324,6 +349,7 @@ export default function ShopkeeperDashboardScreen() {
           readyCount={readyList.length}
           totalRevenue={totalSales}
           onOpenStoreModal={() => navigation.navigate('RestaurantProfile')}
+          onOpenMenuPress={() => navigation.navigate('ManageMenu')}
           onLogoutPress={handleLogoutPress}
         />
 
@@ -352,7 +378,7 @@ export default function ShopkeeperDashboardScreen() {
                 order={item}
                 onPress={() => navigation.navigate('ShopkeeperOrderDetails', { orderId: item.id })}
                 onAcceptPress={(orderId) => handleUpdateStatus(orderId, 'Accepted')}
-                onRejectPress={(orderId) => handleUpdateStatus(orderId, 'Cancelled')}
+                onRejectPress={confirmRejectOrder}
                 onMarkReadyPress={(orderId) => handleUpdateStatus(orderId, 'ReadyForPickup')}
               />
             )}

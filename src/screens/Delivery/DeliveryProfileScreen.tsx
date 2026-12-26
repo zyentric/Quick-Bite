@@ -12,6 +12,8 @@ import {
   Platform,
   PermissionsAndroid,
   StatusBar,
+  Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -23,7 +25,9 @@ import { useThemeColors, ThemeColors } from '../../theme/colors';
 import { useUser } from '../../context/UserContext';
 import { API_URL } from '../../config/api';
 import { authFetch } from '../../utils/authFetch';
+import { requestCameraPermission } from '../../utils/permissions';
 import { Icons } from '../../constants/icons';
+import { CalendarIcon } from '../../components/icons';
 import {
   DeliveryBikeIcon,
   ShieldCheckIcon,
@@ -40,6 +44,12 @@ import {
   PlusIcon,
 } from '../../components/icons/ShopkeeperIcons';
 import CustomAlert from '../../components/CustomAlert';
+import DobCalendarModal from '../../components/common/DobCalendarModal';
+
+const extractPhone10 = (raw?: string) => {
+  const digits = (raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
 
 type DeliveryProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'DeliveryProfile'>;
 
@@ -58,7 +68,9 @@ export default function DeliveryProfileScreen() {
 
   // Form Fields
   const [name, setName] = useState(userProfile?.name || 'Delivery Partner');
-  const [phone, setPhone] = useState(userProfile?.phone || '');
+  const [phone, setPhone] = useState(extractPhone10(userProfile?.phone));
+  const [dob, setDob] = useState(userProfile?.dob || '');
+  const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [email, setEmail] = useState(userProfile?.email || '');
   const [profilePicture, setProfilePicture] = useState(userProfile?.profilePicture || '');
   const [isOnline, setIsOnline] = useState(userProfile?.isOnline ?? true);
@@ -69,13 +81,13 @@ export default function DeliveryProfileScreen() {
 
   // Address & GPS Coordinates
   const [address, setAddress] = useState(
-    userProfile?.savedAddresses?.[0]?.addressLine1 || 'Indiranagar Hub, Bangalore'
+    userProfile?.currentLocation?.address || userProfile?.savedAddresses?.[0]?.addressLine1 || ''
   );
   const [latitude, setLatitude] = useState<number | null>(
-    userProfile?.savedAddresses?.[0]?.latitude || 12.9716
+    userProfile?.currentLocation?.latitude ?? userProfile?.savedAddresses?.[0]?.latitude ?? null
   );
   const [longitude, setLongitude] = useState<number | null>(
-    userProfile?.savedAddresses?.[0]?.longitude || 77.5946
+    userProfile?.currentLocation?.longitude ?? userProfile?.savedAddresses?.[0]?.longitude ?? null
   );
 
   // OpenStreetMap Autocomplete
@@ -136,7 +148,8 @@ export default function DeliveryProfileScreen() {
   useEffect(() => {
     if (userProfile) {
       if (userProfile.name) setName(userProfile.name);
-      if (userProfile.phone) setPhone(userProfile.phone);
+      if (userProfile.phone) setPhone(extractPhone10(userProfile.phone));
+      if (userProfile.dob) setDob(userProfile.dob);
       if (userProfile.email) setEmail(userProfile.email);
       if (userProfile.profilePicture) setProfilePicture(userProfile.profilePicture);
       if (userProfile.isOnline !== undefined) setIsOnline(userProfile.isOnline);
@@ -186,6 +199,11 @@ export default function DeliveryProfileScreen() {
   const requestAndroidLocationPermission = async () => {
     if (Platform.OS !== 'android') return true;
     try {
+      const alreadyGranted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
+      );
+      if (alreadyGranted) return true;
+
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
         {
@@ -195,6 +213,16 @@ export default function DeliveryProfileScreen() {
           buttonNegative: 'Cancel',
         }
       );
+      if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        Alert.alert(
+          'Location Permission Blocked',
+          'Please enable Location permission in App Settings to detect your delivery hub.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+      }
       return granted === PermissionsAndroid.RESULTS.GRANTED;
     } catch (err) {
       console.warn(err);
@@ -349,22 +377,12 @@ export default function DeliveryProfileScreen() {
 
   // Capture Photo via Camera
   const handleTakePhoto = async () => {
+    const hasPerm = await requestCameraPermission(
+      'QuickBite requires camera access to capture your profile photo / identity verification picture.'
+    );
+    if (!hasPerm) return;
+
     try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.CAMERA,
-          {
-            title: 'Camera Permission',
-            message: 'QuickBite requires camera access to capture your profile photo / identity verification picture.',
-            buttonPositive: 'Allow',
-            buttonNegative: 'Cancel',
-          }
-        );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          showAlert('Permission Required', 'Camera permission is needed to take a photo.');
-          return;
-        }
-      }
 
       const result = await launchCamera({
         mediaType: 'photo',
@@ -434,22 +452,12 @@ export default function DeliveryProfileScreen() {
 
   // Capture Document Photo via Camera
   const handleTakeDocPhoto = async (docType: 'license' | 'rc' | 'id') => {
+    const hasPerm = await requestCameraPermission(
+      'QuickBite requires camera access to capture KYC document photos.'
+    );
+    if (!hasPerm) return;
+
     try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.CAMERA,
-          {
-            title: 'Camera Permission',
-            message: 'QuickBite requires camera access to capture KYC document photos.',
-            buttonPositive: 'Allow',
-            buttonNegative: 'Cancel',
-          }
-        );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          showAlert('Permission Required', 'Camera permission is needed to take a document photo.');
-          return;
-        }
-      }
 
       const result = await launchCamera({
         mediaType: 'photo',
@@ -517,16 +525,18 @@ export default function DeliveryProfileScreen() {
         body: JSON.stringify({
           name: name.trim(),
           phone: phone.trim(),
+          dob: dob || undefined,
           profilePicture: profilePicture.trim(),
           isOnline,
           vehicleType,
           vehicleNumber: vehicleNumber.trim().toUpperCase(),
           savedAddresses: [
             {
+              ...(userProfile?.savedAddresses?.[0] || {}),
               addressLine1: address.trim(),
-              latitude: latitude || 12.9716,
-              longitude: longitude || 77.5946,
+              ...(latitude !== null && longitude !== null ? { latitude, longitude } : {}),
             },
+            ...(userProfile?.savedAddresses?.slice(1) || []),
           ],
           documents: {
             drivingLicense: (drivingLicenseImg || drivingLicenseNumber).trim(),
@@ -797,21 +807,33 @@ export default function DeliveryProfileScreen() {
           <TextInput
             style={styles.textInput}
             value={phone}
-            onChangeText={setPhone}
-            placeholder="+91 9876543210"
+            onChangeText={(text) => setPhone(text.replace(/[^0-9]/g, '').slice(0, 10))}
+            placeholder="9876543210"
             placeholderTextColor={colors.textMuted}
-            keyboardType="phone-pad"
+            keyboardType="number-pad"
+            maxLength={10}
           />
+
+          <Text style={styles.inputLabel}>Date of Birth</Text>
+          <TouchableOpacity
+            style={[styles.textInput, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50 }]}
+            onPress={() => setCalendarModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <Text style={{ fontSize: 15, fontWeight: '500', color: dob ? colors.text : colors.textMuted }}>
+              {dob || 'Select Date of Birth'}
+            </Text>
+            <CalendarIcon size={18} color="#FFC72C" />
+          </TouchableOpacity>
 
           <Text style={styles.inputLabel}>Email Address</Text>
           <TextInput
-            style={styles.textInput}
+            style={[styles.textInput, { opacity: 0.7 }]}
             value={email}
-            onChangeText={setEmail}
+            editable={false}
+            selectTextOnFocus={false}
             placeholder="rider@example.com"
             placeholderTextColor={colors.textMuted}
-            keyboardType="email-address"
-            autoCapitalize="none"
           />
         </View>
 
@@ -1237,6 +1259,13 @@ export default function DeliveryProfileScreen() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <DobCalendarModal
+        visible={calendarModalVisible}
+        initialDob={dob}
+        onClose={() => setCalendarModalVisible(false)}
+        onConfirm={(val) => setDob(val)}
+      />
     </SafeAreaView>
   );
 }

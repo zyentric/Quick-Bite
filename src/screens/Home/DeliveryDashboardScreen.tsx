@@ -64,11 +64,15 @@ export default function DeliveryDashboardScreen() {
 
   const fetchDeliveries = async () => {
     try {
-      const riderLat = userProfile?.savedAddresses?.[0]?.latitude || 12.9716;
-      const riderLng = userProfile?.savedAddresses?.[0]?.longitude || 77.5946;
+      const riderLat = userProfile?.currentLocation?.latitude ?? userProfile?.savedAddresses?.[0]?.latitude;
+      const riderLng = userProfile?.currentLocation?.longitude ?? userProfile?.savedAddresses?.[0]?.longitude;
+      const locQuery =
+        riderLat !== undefined && riderLng !== undefined
+          ? `?latitude=${riderLat}&longitude=${riderLng}`
+          : '';
 
       const response = await authFetch(
-        `${API_URL}/orders/pending-delivery?latitude=${riderLat}&longitude=${riderLng}`
+        `${API_URL}/orders/pending-delivery${locQuery}`
       );
       const data = await response.json();
       if (!response.ok) {
@@ -90,6 +94,7 @@ export default function DeliveryDashboardScreen() {
         status: o.status,
         paymentStatus: o.paymentStatus || 'Paid',
         totalAmount: Number(o.totalAmount || 0),
+        deliveryFee: Number(o.deliveryFee ?? 50),
         items: (o.items || []).map((item: any) => ({
           name: item.menuItem?.name || item.name || 'Food Item',
           quantity: item.quantity || 1,
@@ -137,6 +142,7 @@ export default function DeliveryDashboardScreen() {
           status: o.status,
           paymentStatus: o.paymentStatus || 'Paid',
           totalAmount: Number(o.totalAmount || 0),
+          deliveryFee: Number(o.deliveryFee ?? 50),
           items: (o.items || []).map((item: any) => ({
             name: item.menuItem?.name || item.name || 'Food Item',
             quantity: item.quantity || 1,
@@ -189,12 +195,24 @@ export default function DeliveryDashboardScreen() {
   useFocusEffect(
     useCallback(() => {
       const onBackPress = () => {
+        if (isLogoutModalVisible) {
+          setLogoutModalVisible(false);
+          return true;
+        }
+        if (isDeliverConfirmModalVisible) {
+          setDeliverConfirmModalVisible(false);
+          return true;
+        }
+        if (alertVisible) {
+          setAlertVisible(false);
+          return true;
+        }
         BackHandler.exitApp();
         return true;
       };
       const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
       return () => subscription.remove();
-    }, [])
+    }, [isLogoutModalVisible, isDeliverConfirmModalVisible, alertVisible])
   );
 
   // Claim Order
@@ -348,7 +366,7 @@ export default function DeliveryDashboardScreen() {
       ? activeOrders
       : completedOrders;
 
-  const totalEarnings = completedOrders.length * 50; // ₹50 standard payout per completed delivery
+  const totalEarnings = completedOrders.reduce((sum, o: any) => sum + (Number(o.deliveryFee) || 50), 0);
 
   // Toggle Delivery Online/Offline Status
   const handleToggleDeliveryStatus = async () => {
@@ -388,6 +406,8 @@ export default function DeliveryDashboardScreen() {
       {/* Modular Delivery Header */}
       <DeliveryHeader
         partnerName={userProfile?.name || 'Delivery Partner'}
+        partnerPhone={userProfile?.phone}
+        partnerDob={userProfile?.dob}
         vehicleNumber={userProfile?.vehicleNumber}
         verificationStatus={userProfile?.verificationStatus || 'unverified'}
         isOnline={userProfile?.isOnline ?? true}

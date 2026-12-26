@@ -253,34 +253,54 @@ export function CreditCardIcon({ size = 22, color = '#3B82F6' }: IconProps) {
 }
 
 export function CameraIcon({ size = 20, color = '#6B7280' }: IconProps) {
+  const cutoutColor = color.toUpperCase() === '#FFFFFF' || color.toLowerCase() === '#fff' ? '#E85D22' : '#FFFFFF';
   return (
     <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
+      {/* Top camera bump */}
       <View
         style={{
-          width: size * 0.3,
-          height: size * 0.15,
+          width: size * 0.34,
+          height: size * 0.14,
           backgroundColor: color,
-          borderTopLeftRadius: 2,
-          borderTopRightRadius: 2,
+          borderTopLeftRadius: 2.5,
+          borderTopRightRadius: 2.5,
+          marginBottom: -0.5,
         }}
       />
+      {/* Camera body */}
       <View
         style={{
           width: size * 0.9,
-          height: size * 0.65,
+          height: size * 0.64,
           backgroundColor: color,
-          borderRadius: 3,
+          borderRadius: size * 0.16,
           justifyContent: 'center',
           alignItems: 'center',
+          position: 'relative',
         }}
       >
+        {/* Lens outer ring */}
         <View
           style={{
-            width: size * 0.35,
-            height: size * 0.35,
-            borderRadius: (size * 0.35) / 2,
-            borderWidth: 2,
-            borderColor: '#FFFFFF',
+            width: size * 0.38,
+            height: size * 0.38,
+            borderRadius: (size * 0.38) / 2,
+            borderWidth: Math.max(1.5, size * 0.1),
+            borderColor: cutoutColor,
+            justifyContent: 'center',
+            alignItems: 'center',
+          }}
+        />
+        {/* Flash dot */}
+        <View
+          style={{
+            position: 'absolute',
+            top: size * 0.1,
+            right: size * 0.12,
+            width: size * 0.1,
+            height: size * 0.1,
+            borderRadius: size * 0.05,
+            backgroundColor: cutoutColor,
           }}
         />
       </View>
@@ -772,6 +792,38 @@ export function ChatBubbleIcon({ size = 20, color = '#FFFFFF' }: IconProps) {
 }
 
 /** ✈️ Clean Send / Paper Airplane Vector Icon */
+export function CalendarIcon({ size = 18, color = '#E85D22' }: IconProps) {
+  return (
+    <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>
+      {/* Top binding rings */}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: size * 0.56, marginBottom: -1 }}>
+        <View style={{ width: 2, height: size * 0.2, backgroundColor: color, borderRadius: 1 }} />
+        <View style={{ width: 2, height: size * 0.2, backgroundColor: color, borderRadius: 1 }} />
+      </View>
+      {/* Calendar frame */}
+      <View
+        style={{
+          width: size * 0.85,
+          height: size * 0.72,
+          borderRadius: size * 0.16,
+          borderWidth: 1.8,
+          borderColor: color,
+          overflow: 'hidden',
+        }}
+      >
+        {/* Top header bar */}
+        <View style={{ height: size * 0.22, backgroundColor: color }} />
+        {/* Date dots */}
+        <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingHorizontal: 2 }}>
+          <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
+          <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
+          <View style={{ width: 2.5, height: 2.5, borderRadius: 1.5, backgroundColor: color }} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function SendIcon({ size = 18, color = '#FFFFFF' }: IconProps) {
   return (
     <View style={{ width: size, height: size, justifyContent: 'center', alignItems: 'center' }}>

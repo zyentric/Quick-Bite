@@ -37,6 +37,7 @@ import {
   HomeRecentlyViewed,
   HomeTrustBadges,
   CinemaClosedModal,
+  SnowfallOverlay,
 } from '../../components/home';
 import AppFooter from '../../components/common/AppFooter';
 import HomeScreenSkeleton from '../../components/skeleton/HomeScreenSkeleton';
@@ -124,66 +125,74 @@ export default function HomeScreen() {
   const fetchData = async () => {
     if (role === 'shopkeeper' || role === 'delivery_man') return;
     try {
-      const userLat = userProfile?.savedAddresses?.[0]?.latitude || 12.9352;
-      const userLng = userProfile?.savedAddresses?.[0]?.longitude || 77.6245;
+      const defaultAddr =
+        userProfile?.savedAddresses?.find((a: any) => a.isDefault) || userProfile?.savedAddresses?.[0];
+      const userLat = defaultAddr?.latitude || 12.9352;
+      const userLng = defaultAddr?.longitude || 77.6245;
 
       const [menuRes, restRes, configRes] = await Promise.all([
-        fetch(`${API_URL}/menu-items`),
-        fetch(`${API_URL}/restaurants?latitude=${userLat}&longitude=${userLng}`),
+        fetch(`${API_URL}/menu-items?latitude=${userLat}&longitude=${userLng}&radius=50`),
+        fetch(`${API_URL}/restaurants?latitude=${userLat}&longitude=${userLng}&radius=50`),
         fetch(`${API_URL}/system-config`).catch(() => null),
       ]);
 
-      let maxRadiusKm = 10;
+      let maxRadiusKm = 50;
       if (configRes && configRes.ok) {
         const configData = await configRes.json();
         if (configData.maxDeliveryRadiusKm) {
-          maxRadiusKm = configData.maxDeliveryRadiusKm;
+          maxRadiusKm = Math.min(Number(configData.maxDeliveryRadiusKm), 50);
         }
       }
 
       if (menuRes.ok) {
         const menuData = await menuRes.json();
-        setMenuItems(Array.isArray(menuData) ? menuData : menuData.items || []);
+        const rawMenu = Array.isArray(menuData) ? menuData : menuData.items || [];
+        const filteredMenu = rawMenu
+          .filter((m: any) => typeof m.restaurantDistanceKm === 'number' && m.restaurantDistanceKm <= maxRadiusKm)
+          .sort((a: any, b: any) => a.restaurantDistanceKm - b.restaurantDistanceKm);
+        setMenuItems(filteredMenu);
       }
 
       if (restRes.ok) {
         const restData: Restaurant[] = await restRes.json();
 
-        const mappedRestaurants = (Array.isArray(restData) ? restData : []).map((r: any, idx) => {
-          let dist = r.distanceKm;
-          if (dist === undefined || dist === null) {
-            if (r.location?.latitude && r.location?.longitude) {
+        const mappedRestaurants = (Array.isArray(restData) ? restData : [])
+          .map((r: any) => {
+            let dist = r.distanceKm;
+            if ((dist === undefined || dist === null) && r.location?.latitude && r.location?.longitude) {
               dist = calculateDistanceKm(userLat, userLng, r.location.latitude, r.location.longitude);
-            } else {
-              dist = 1.2 + idx * 0.5;
             }
-          }
-          return {
-            ...r,
-            distanceKm: dist,
-            deliveryTime: dist < 2 ? '15–20 min' : dist < 4 ? '20–30 min' : '30–45 min',
-          };
-        });
+            return {
+              ...r,
+              distanceKm: dist,
+              deliveryTime:
+                typeof dist === 'number'
+                  ? dist < 2
+                    ? '15–20 min'
+                    : dist < 5
+                    ? '20–30 min'
+                    : '30–45 min'
+                  : '25–35 min',
+            };
+          })
+          .filter((r: any) => typeof r.distanceKm === 'number' && r.distanceKm <= maxRadiusKm);
 
-        // Filter stores within active delivery radius (10 km default)
-        const withinRadiusStores = mappedRestaurants.filter((r) => (r.distanceKm || 0) <= maxRadiusKm);
+        // Sort strictly in ascending order of distance, then open status, then rating
+        mappedRestaurants.sort((a, b) => {
+          const aDist = a.distanceKm ?? Number.MAX_SAFE_INTEGER;
+          const bDist = b.distanceKm ?? Number.MAX_SAFE_INTEGER;
+          if (aDist !== bDist) return aDist - bDist;
 
-        // Sort: Open stores first, then highest rating, then closest distance
-        withinRadiusStores.sort((a, b) => {
           const aOpen = a.isOpen !== false ? 1 : 0;
           const bOpen = b.isOpen !== false ? 1 : 0;
           if (aOpen !== bOpen) return bOpen - aOpen;
-
-          const aDist = a.distanceKm || 0;
-          const bDist = b.distanceKm || 0;
-          if (aDist !== bDist) return aDist - bDist;
 
           const aRating = a.rating || 4.5;
           const bRating = b.rating || 4.5;
           return bRating - aRating;
         });
 
-        setRestaurants(withinRadiusStores);
+        setRestaurants(mappedRestaurants);
       }
     } catch (err) {
       console.error('Error fetching home screen data:', err);
@@ -200,7 +209,7 @@ export default function HomeScreen() {
 
   useEffect(() => {
     fetchData();
-  }, [role]);
+  }, [role, userProfile?.savedAddresses]);
 
   useFocusEffect(
     useCallback(() => {
@@ -318,7 +327,9 @@ export default function HomeScreen() {
         <View style={[styles.contentSection, { flex: 1 }]}>
           <HomeScreenSkeleton />
         </View>
-      </SafeAreaView>
+        {/* Winter Snowfall Ambient Overlay (non-blocking) */}
+      <SnowfallOverlay count={12} />
+    </SafeAreaView>
     );
   }
 
@@ -346,7 +357,12 @@ export default function HomeScreen() {
         <View style={styles.contentSection}>
           {/* 1. What's On Your Mind? Cravings Story Circles */}
           <HomeCravings
-            onSelectCraving={() => navigation.navigate('MainTabs', { screen: 'FoodMenu' })}
+            onSelectCraving={(craving: any) =>
+              navigation.navigate('MainTabs', {
+                screen: 'FoodMenu',
+                params: { category: craving?.category || craving?.title || 'Snacks' },
+              })
+            }
           />
 
           {/* 2. Interactive Filter Chips */}
@@ -366,7 +382,7 @@ export default function HomeScreen() {
             items={flashDeals.length > 0 ? flashDeals : bestSellers.slice(0, 4)}
             onPressItem={handleOpenFoodItem}
             onAddToCart={handleAddToCart}
-            onViewAll={() => navigation.navigate('MainTabs', { screen: 'FoodMenu' })}
+            onViewAll={() => navigation.navigate('MainTabs', { screen: 'FoodMenu', params: { sort: 'low_to_high' } })}
           />
 
           {/* 5. Best Sellers Section */}
@@ -389,7 +405,12 @@ export default function HomeScreen() {
           {/* 7. Explore Categories */}
           <HomeCategories
             categories={categoriesList}
-            onSelectCategory={() => navigation.navigate('MainTabs', { screen: 'FoodMenu' })}
+            onSelectCategory={(cat: any) =>
+              navigation.navigate('MainTabs', {
+                screen: 'FoodMenu',
+                params: { category: typeof cat === 'string' ? cat : cat?.name || cat?.title || 'Snacks' },
+              })
+            }
             onViewAll={() => navigation.navigate('MainTabs', { screen: 'FoodMenu' })}
           />
 
@@ -405,7 +426,12 @@ export default function HomeScreen() {
             items={healthyItems.length > 0 ? healthyItems : recommendations.slice(0, 4)}
             onPressItem={handleOpenFoodItem}
             onAddToCart={handleAddToCart}
-            onViewAll={() => navigation.navigate('MainTabs', { screen: 'FoodMenu' })}
+            onViewAll={() =>
+              navigation.navigate('MainTabs', {
+                screen: 'FoodMenu',
+                params: { category: 'Vegan', dietary: 'veg' },
+              })
+            }
           />
 
           {/* 10. Chef's Special Recommendations Grid */}
@@ -445,6 +471,8 @@ export default function HomeScreen() {
           onRefresh();
         }}
       />
+      {/* Winter Snowfall Ambient Overlay (non-blocking) */}
+      <SnowfallOverlay count={12} />
     </SafeAreaView>
   );
 }

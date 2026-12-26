@@ -41,6 +41,11 @@ export interface UserProfile {
     upiId?: string;
   };
   isOnline?: boolean;
+  currentLocation?: {
+    latitude?: number;
+    longitude?: number;
+    address?: string;
+  };
 }
 
 interface UserContextType {
@@ -82,6 +87,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
       await AsyncStorage.removeItem('refreshToken');
       await AsyncStorage.removeItem('userRole');
       await AsyncStorage.removeItem('userId');
+      await AsyncStorage.removeItem('lastLoginUser');
     } catch (e) {
       console.error('Failed to clear session:', e);
     }

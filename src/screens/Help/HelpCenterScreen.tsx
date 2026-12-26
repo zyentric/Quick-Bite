@@ -17,11 +17,11 @@ type HelpCenterScreenNavigationProp = NativeStackNavigationProp<RootStackParamLi
 const FAQ_CATEGORIES = ['General', 'Account', 'Services'];
 
 const FAQ_DATA = [
-  { id: '1', question: 'How do I place an order?', answer: 'Browse restaurants or menu items, tap the "+" button to add items to your cart, then go to Cart → Checkout. Choose your delivery address and payment method, and confirm your order.' },
-  { id: '2', question: 'Can I cancel my order?', answer: 'Yes, you can cancel an order from the "My Orders" screen as long as it has not been accepted by the restaurant. Once accepted, cancellations may not be possible.' },
-  { id: '3', question: 'What payment methods are accepted?', answer: 'We accept Cash on Delivery (COD) and online card payments via Razorpay. More methods will be added soon.' },
-  { id: '4', question: 'How do I track my order?', answer: 'After placing your order, tap "Track my order" on the Order Confirmed screen or tap "Track Driver" on the My Orders screen to see real-time delivery progress on a map.' },
-  { id: '5', question: 'How do I change my delivery address?', answer: 'Go to Profile → Delivery Address to add or manage your saved addresses. You can also select a different address at the time of checkout.' },
+  { id: '1', category: 'General', question: 'How do I place an order?', answer: 'Browse restaurants or menu items, tap the "+" button to add items to your cart, then go to Cart → Checkout. Choose your delivery address and payment method, and confirm your order.' },
+  { id: '2', category: 'Services', question: 'Can I cancel my order?', answer: 'Yes, you can cancel an order from the "My Orders" screen as long as it has not been accepted by the restaurant. Once accepted, cancellations may not be possible.' },
+  { id: '3', category: 'General', question: 'What payment methods are accepted?', answer: 'We accept Cash on Delivery (COD) and online card payments via Razorpay. More methods will be added soon.' },
+  { id: '4', category: 'Services', question: 'How do I track my order?', answer: 'After placing your order, tap "Track my order" on the Order Confirmed screen or tap "Track Driver" on the My Orders screen to see real-time delivery progress on a map.' },
+  { id: '5', category: 'Account', question: 'How do I change my delivery address?', answer: 'Go to Profile → Delivery Address to add or manage your saved addresses. You can also select a different address at the time of checkout.' },
 ];
 
 const CONTACT_METHODS = [
@@ -39,8 +39,20 @@ export default function HelpCenterScreen() {
   
   const [activeTab, setActiveTab] = useState<'FAQ' | 'ContactUs'>('FAQ');
   const [activeFaqCategory, setActiveFaqCategory] = useState('General');
+  const [searchQuery, setSearchQuery] = useState('');
   const [expandedFaqId, setExpandedFaqId] = useState<string | null>('1');
   const [expandedContactId, setExpandedContactId] = useState<string | null>(null);
+
+  const filteredFaqs = FAQ_DATA.filter((item) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      return (
+        item.question.toLowerCase().includes(q) ||
+        item.answer.toLowerCase().includes(q)
+      );
+    }
+    return item.category === activeFaqCategory;
+  });
 
   const toggleFaq = (id: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -112,17 +124,21 @@ export default function HelpCenterScreen() {
                 <View style={styles.searchBox}>
                   <TextInput 
                     style={styles.searchInput}
-                    placeholder="Search"
+                    placeholder="Search FAQs..."
                     placeholderTextColor="#999"
+                    value={searchQuery}
+                    onChangeText={setSearchQuery}
                   />
-                  <TouchableOpacity style={styles.filterIconBtn}>
-                    <Image source={require('../../assets/settings.png')} style={styles.filterIconImg} />
-                  </TouchableOpacity>
+                  {searchQuery.length > 0 && (
+                    <TouchableOpacity style={styles.filterIconBtn} onPress={() => setSearchQuery('')}>
+                      <Text style={{ fontWeight: '700', color: '#666' }}>✕</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* FAQ List */}
                 <View style={styles.accordionContainer}>
-                  {FAQ_DATA.map(item => {
+                  {filteredFaqs.map(item => {
                     const isExpanded = expandedFaqId === item.id;
                     return (
                       <View key={item.id} style={styles.accordionItem}>

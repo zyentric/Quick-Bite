@@ -35,7 +35,6 @@ import {
   ShieldCheckIcon,
   WarningTriangleIcon,
 } from '../../components/icons/DeliveryIcons';
-import { VegIcon, NonVegIcon } from '../../components/icons/ShopkeeperIcons';
 import { ChatBubbleIcon } from '../../components/icons';
 import DeliveryConfirmModal from '../../components/delivery/DeliveryConfirmModal';
 import { wsService } from '../../services/WebSocketService';
@@ -77,7 +76,7 @@ export default function DeliveryOrderDetailsScreen() {
 
   const colors = useThemeColors();
   const styles = getStyles(colors);
-  const { userId } = useUser();
+  const { userId, userProfile } = useUser();
   const { showToast } = useToast();
 
   const [order, setOrder] = useState<any>(initialOrder || null);
@@ -182,6 +181,10 @@ export default function DeliveryOrderDetailsScreen() {
   };
 
   const handleClaim = async () => {
+    if (userProfile?.verificationStatus !== 'verified') {
+      showAlert('Verification Required', 'Your KYC/vehicle verification must be approved by an admin before claiming deliveries.');
+      return;
+    }
     setActionLoading(true);
     try {
       const response = await authFetch(`${API_URL}/orders/${orderId}/assign-delivery`, {
@@ -267,6 +270,9 @@ export default function DeliveryOrderDetailsScreen() {
 
   const isAvailableToClaim = order?.status !== 'OutForDelivery' && order?.status !== 'Delivered' && !isAssignedToMe;
   const isReadyToDeliver = order?.status === 'OutForDelivery' || isAssignedToMe;
+  const isCompletedOrCancelled = order?.status === 'Delivered' || order?.status === 'Cancelled';
+  const partnerEarning = Number(order?.deliveryFee ?? 50);
+  const totalPackageCount = (order?.items || []).reduce((sum: number, it: any) => sum + (it.quantity || 1), 0);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: '#1E1B18' }]} edges={['top']}>
@@ -390,9 +396,9 @@ export default function DeliveryOrderDetailsScreen() {
           <Text style={styles.sectionHeading}>{customerName}</Text>
           <Text style={styles.addressBodyText}>{customerAddress}</Text>
 
-          {/* Customer Action Bar: Call, Maps & Live Chat */}
+          {/* Customer Action Bar: Maps always available; Call & Chat unlocked after claiming and hidden after delivery */}
           <View style={styles.actionRow}>
-            {customerPhone ? (
+            {!isAvailableToClaim && !isCompletedOrCancelled && customerPhone ? (
               <TouchableOpacity
                 style={styles.subActionBtn}
                 onPress={() => handleCall(customerPhone)}
@@ -412,14 +418,16 @@ export default function DeliveryOrderDetailsScreen() {
               <Text style={styles.subActionBtnText}>Directions</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[styles.subActionBtn, styles.chatActionBtn]}
-              onPress={() => handleOpenChat('customer')}
-              activeOpacity={0.8}
-            >
-              <ChatBubbleIcon size={15} color="#FFFFFF" />
-              <Text style={[styles.subActionBtnText, { color: '#FFFFFF' }]}>Chat with Customer</Text>
-            </TouchableOpacity>
+            {!isAvailableToClaim && !isCompletedOrCancelled ? (
+              <TouchableOpacity
+                style={[styles.subActionBtn, styles.chatActionBtn]}
+                onPress={() => handleOpenChat('customer')}
+                activeOpacity={0.8}
+              >
+                <ChatBubbleIcon size={15} color="#FFFFFF" />
+                <Text style={[styles.subActionBtnText, { color: '#FFFFFF' }]}>Chat with Customer</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         </View>
 
@@ -435,76 +443,46 @@ export default function DeliveryOrderDetailsScreen() {
           <Text style={styles.sectionHeading}>{restaurantName}</Text>
           <Text style={styles.addressBodyText}>{restaurantAddress}</Text>
 
-          {/* Restaurant Action Bar: Call & Chat */}
-          <View style={styles.actionRow}>
-            {restaurantPhone ? (
+          {/* Restaurant Action Bar: Call & Chat unlocked after claiming and hidden after delivery */}
+          {!isAvailableToClaim && !isCompletedOrCancelled ? (
+            <View style={styles.actionRow}>
+              {restaurantPhone ? (
+                <TouchableOpacity
+                  style={styles.subActionBtn}
+                  onPress={() => handleCall(restaurantPhone)}
+                  activeOpacity={0.8}
+                >
+                  <PhoneCallIcon size={14} color="#10B981" />
+                  <Text style={styles.subActionBtnText}>Call Kitchen</Text>
+                </TouchableOpacity>
+              ) : null}
+
               <TouchableOpacity
-                style={styles.subActionBtn}
-                onPress={() => handleCall(restaurantPhone)}
+                style={[styles.subActionBtn, styles.kitchenChatBtn]}
+                onPress={() => handleOpenChat('shopkeeper')}
                 activeOpacity={0.8}
               >
-                <PhoneCallIcon size={14} color="#10B981" />
-                <Text style={styles.subActionBtnText}>Call Kitchen</Text>
+                <ChatBubbleIcon size={15} color="#FFFFFF" />
+                <Text style={[styles.subActionBtnText, { color: '#FFFFFF' }]}>Chat with Kitchen</Text>
               </TouchableOpacity>
-            ) : null}
-
-            <TouchableOpacity
-              style={[styles.subActionBtn, styles.kitchenChatBtn]}
-              onPress={() => handleOpenChat('shopkeeper')}
-              activeOpacity={0.8}
-            >
-              <ChatBubbleIcon size={15} color="#FFFFFF" />
-              <Text style={[styles.subActionBtnText, { color: '#FFFFFF' }]}>Chat with Kitchen</Text>
-            </TouchableOpacity>
-          </View>
+            </View>
+          ) : isAvailableToClaim ? (
+            <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 8 }}>
+              Claim this delivery to unlock customer & kitchen call/chat.
+            </Text>
+          ) : null}
         </View>
 
-        {/* Ordered Food Items List */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            Items to Verify & Deliver ({(order?.items || []).length})
-          </Text>
-
-          <View style={styles.itemsListWrapper}>
-            {(order?.items || []).map((item: any, idx: number) => {
-              const dish = item.menuItem || item;
-              const dishName = dish.name || item.name || 'Food Item';
-              const dishImg = dish.image || item.image;
-              const isVeg =
-                dish.category?.toLowerCase() !== 'non-veg' &&
-                dish.category?.toLowerCase() !== 'chicken' &&
-                dish.category?.toLowerCase() !== 'meat';
-              const qty = item.quantity || 1;
-              const price = dish.price || item.price || 0;
-
-              return (
-                <View key={idx} style={styles.dishRow}>
-                  {dishImg ? (
-                    <Image source={{ uri: dishImg }} style={styles.dishThumbnail} />
-                  ) : (
-                    <View style={styles.dishPlaceholder}>
-                      <RestaurantIcon size={18} color="#94A3B8" />
-                    </View>
-                  )}
-
-                  <View style={styles.vegDot}>
-                    {isVeg ? <VegIcon size={14} /> : <NonVegIcon size={14} />}
-                  </View>
-
-                  <View style={styles.dishDetails}>
-                    <Text style={styles.dishTitle} numberOfLines={1}>
-                      {dishName}
-                    </Text>
-                    {dish.category ? (
-                      <Text style={styles.dishCategory}>{dish.category}</Text>
-                    ) : null}
-                  </View>
-
-                  <Text style={styles.dishQty}>{qty}x</Text>
-                  <Text style={styles.dishPrice}>₹{price * qty}</Text>
-                </View>
-              );
-            })}
+        {/* Delivery Partner Earning & Package Summary Card */}
+        <View style={[styles.paymentBanner, { backgroundColor: 'rgba(16, 185, 129, 0.12)', borderColor: '#10B981' }]}>
+          <DeliveryBikeIcon size={20} color="#065F46" />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>
+              Your Delivery Earning: ₹{partnerEarning.toFixed(0)}
+            </Text>
+            <Text style={{ fontSize: 12, color: '#047857', marginTop: 2 }}>
+              Sealed package ({totalPackageCount} {totalPackageCount === 1 ? 'item' : 'items'}) • Credited upon PIN-verified delivery
+            </Text>
           </View>
         </View>
 

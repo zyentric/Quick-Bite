@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import RazorpayCheckout from 'react-native-razorpay';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image, StatusBar, TextInput, Linking } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, RouteProp, useFocusEffect } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -14,7 +15,8 @@ import { authFetch } from '../../utils/authFetch';
 import CustomLoader from '../../components/CustomLoader';
 import CustomAlert from '../../components/CustomAlert';
 import Icons from '../../constants/icons';
-import { HomeBuildingIcon, WorkBuildingIcon, LocationPinIcon } from '../../components/icons';
+import { HomeBuildingIcon, WorkBuildingIcon, LocationPinIcon, CreditCardIcon, CheckCircleIcon } from '../../components/icons';
+import { CashMoneyIcon, CardPaymentIcon } from '../../components/icons/DeliveryIcons';
 
 type PaymentNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Payment'>;
 type PaymentRouteProp = RouteProp<RootStackParamList, 'Payment'>;
@@ -41,7 +43,7 @@ export default function PaymentScreen() {
   const colors = useThemeColors();
   const styles = getStyles(colors);
 
-  const { userProfile, refreshUserProfile } = useUser();
+  const { userId, userProfile, refreshUserProfile } = useUser();
   const { cartItems, totalPrice, clearCart } = useCart();
   
   const [loading, setLoading] = useState(false);
@@ -55,6 +57,43 @@ export default function PaymentScreen() {
   
   const [isPaymentModalVisible, setPaymentModalVisible] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'card' | 'cod' | 'upi'>('card');
+  const [upiIdInput, setUpiIdInput] = useState((userProfile as any)?.savedUpiId || '');
+
+  useEffect(() => {
+    const profileUpi = (userProfile as any)?.savedUpiId;
+    if (profileUpi) {
+      setUpiIdInput(profileUpi);
+    } else if (userId) {
+      AsyncStorage.getItem(`@quickbite_saved_upi_${userId}`)
+        .then((val) => {
+          if (val) setUpiIdInput(val);
+        })
+        .catch(() => {});
+    }
+  }, [userId, userProfile]);
+
+  const trimmedUpi = upiIdInput.trim();
+  const upiHasNoSpaces = upiIdInput.length > 0 && !/\s/.test(upiIdInput);
+  const upiHasValidFormat = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(trimmedUpi);
+  const isUpiValid = upiHasNoSpaces && upiHasValidFormat;
+
+  const openUpiPaymentApp = async (schemeBase: string, appName: string) => {
+    const payee = isUpiValid ? trimmedUpi : 'quickbite@upi';
+    const upiQuery = `pa=${encodeURIComponent(payee)}&pn=QuickBite&am=${finalTotal.toFixed(2)}&cu=INR`;
+    const targetUrl = schemeBase.startsWith('upi://') ? `upi://pay?${upiQuery}` : `${schemeBase}?${upiQuery}`;
+    try {
+      const supported = await Linking.canOpenURL(targetUrl);
+      if (supported) {
+        await Linking.openURL(targetUrl);
+      } else {
+        await Linking.openURL(`upi://pay?${upiQuery}`).catch(() => {
+          showAlert(`${appName} Not Installed`, `Please install ${appName} or another UPI app to pay directly.`);
+        });
+      }
+    } catch {
+      showAlert('Unable to Open App', `Could not launch ${appName} on this device.`);
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -75,15 +114,21 @@ export default function PaymentScreen() {
 
   const activeSelectedAddress = routeAddress || savedAddresses[selectedAddressIndex] || savedAddresses[0];
 
-  // Restaurant coordinates — Mumbai default
-  const RESTAURANT_LAT = 19.0760;
-  const RESTAURANT_LNG = 72.8777;
+  const destLat = activeSelectedAddress?.latitude || 30.7046;
+  const destLng = activeSelectedAddress?.longitude || 76.7179;
 
-  const destLat = activeSelectedAddress?.latitude  || 19.1136;
-  const destLng = activeSelectedAddress?.longitude || 72.8697;
-  const distanceKm = getDistance(RESTAURANT_LAT, RESTAURANT_LNG, destLat, destLng);
+  // Use actual restaurant coordinates from the cart item
+  const firstRestLoc = (cartItems[0] as any)?.restaurant?.location;
+  const RESTAURANT_LAT = firstRestLoc?.latitude || destLat;
+  const RESTAURANT_LNG = firstRestLoc?.longitude || destLng;
+
+  const rawDistanceKm = getDistance(RESTAURANT_LAT, RESTAURANT_LNG, destLat, destLng);
+  const distanceKm =
+    typeof (cartItems[0] as any)?.restaurantDistanceKm === 'number'
+      ? (cartItems[0] as any).restaurantDistanceKm
+      : rawDistanceKm;
   
-  const estimatedDeliveryTime = routeEstimatedTime || Math.max(20, Math.ceil(20 + distanceKm * 4));
+  const estimatedDeliveryTime = routeEstimatedTime || Math.max(20, Math.ceil(20 + Math.min(distanceKm, 50) * 1.5));
   const estimatedArrivalTime = new Date(Date.now() + estimatedDeliveryTime * 60000).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
@@ -135,27 +180,35 @@ export default function PaymentScreen() {
         longitude: destLng,
       };
 
-      const response = await authFetch(`${API_URL}/orders`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          items: itemsPayload,
-          totalAmount: finalTotal,
-          deliveryAddress: deliveryAddressPayload,
-          paymentMethod: paymentMethod,
-        }),
-      });
+      const firstRest = (cartItems[0] as any)?.restaurant;
+      const restaurantId = typeof firstRest === 'string' ? firstRest : firstRest?._id || firstRest?.id;
 
-      const resData = await response.json();
-      if (!response.ok) {
-        showAlert('Order Failure', resData.message || 'Could not place your order.');
-        return;
+      let dbOrderId: string | undefined = placedOrderId || undefined;
+      if (!dbOrderId) {
+        const response = await authFetch(`${API_URL}/orders`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            items: itemsPayload,
+            ...(restaurantId ? { restaurant: restaurantId } : {}),
+            totalAmount: finalTotal,
+            deliveryAddress: deliveryAddressPayload,
+            paymentMethod: paymentMethod,
+            status: 'PendingPayment',
+          }),
+        });
+
+        const resData = await response.json();
+        if (!response.ok) {
+          showAlert('Order Failure', resData.message || 'Could not place your order.');
+          return;
+        }
+
+        dbOrderId = resData.id || resData._id;
+        setPlacedOrderId(dbOrderId || null);
       }
-
-      const dbOrderId = resData.id || resData._id;
-      setPlacedOrderId(dbOrderId);
 
       if (paymentMethod === 'cod') {
         const codRes = await authFetch(`${API_URL}/orders/${dbOrderId}/confirm-cod`, {
@@ -333,6 +386,91 @@ export default function PaymentScreen() {
                 </Text>
               </View>
             </View>
+
+            {paymentMethod === 'upi' && (
+              <View style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                  Enter your UPI ID
+                </Text>
+                <TextInput
+                  style={{
+                    backgroundColor: colors.inputBackground,
+                    borderRadius: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    fontSize: 14,
+                    color: colors.inputText,
+                    borderWidth: 1,
+                    borderColor: isUpiValid ? '#10B981' : colors.border,
+                    marginBottom: 8,
+                  }}
+                  placeholder="e.g. username@okaxis"
+                  placeholderTextColor={colors.textMuted}
+                  value={upiIdInput}
+                  onChangeText={setUpiIdInput}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                {/* Live UPI Checks */}
+                <View style={{ gap: 4, marginBottom: 12 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: upiHasNoSpaces ? '#10B981' : colors.textMuted }}>
+                    {upiHasNoSpaces ? '✓' : '•'} No spaces
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: upiHasValidFormat ? '#10B981' : colors.textMuted }}>
+                    {upiHasValidFormat ? '✓' : '•'} Valid format (name@bankhandle)
+                  </Text>
+                  {isUpiValid && (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 10,
+                        marginTop: 2,
+                      }}
+                    >
+                      <CheckCircleIcon size={14} color="#10B981" />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#10B981' }}>
+                        Looks good! Valid UPI ID format
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Open Payment App Directly */}
+                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textMuted, marginBottom: 8, textTransform: 'uppercase' }}>
+                  Open Payment App Directly
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {[
+                    { label: 'Google Pay', url: 'tez://upi/pay' },
+                    { label: 'PhonePe', url: 'phonepe://pay' },
+                    { label: 'Paytm', url: 'paytmmp://pay' },
+                    { label: 'Any UPI App', url: 'upi://pay' },
+                  ].map((app) => (
+                    <TouchableOpacity
+                      key={app.label}
+                      onPress={() => openUpiPaymentApp(app.url, app.label)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 10,
+                        backgroundColor: colors.inputBackground,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>{app.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
           </View>
 
           {/* Order Items Preview */}
@@ -472,7 +610,10 @@ export default function PaymentScreen() {
                 setPaymentModalVisible(false);
               }}
             >
-              <Text style={styles.modalLabel}>💳 Online Payment / Card / NetBanking</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <CreditCardIcon size={18} color={colors.primary} />
+                <Text style={styles.modalLabel}>Online Payment / Card / NetBanking</Text>
+              </View>
               <Text style={styles.modalSubText}>Razorpay secure checkout</Text>
             </TouchableOpacity>
             <TouchableOpacity 
@@ -482,7 +623,10 @@ export default function PaymentScreen() {
                 setPaymentModalVisible(false);
               }}
             >
-              <Text style={styles.modalLabel}>📱 UPI (Google Pay, PhonePe, Paytm)</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <CardPaymentIcon size={18} color={colors.primary} />
+                <Text style={styles.modalLabel}>UPI (Google Pay, PhonePe, Paytm)</Text>
+              </View>
               <Text style={styles.modalSubText}>Direct instant UPI payment</Text>
             </TouchableOpacity>
             <TouchableOpacity 
@@ -492,7 +636,10 @@ export default function PaymentScreen() {
                 setPaymentModalVisible(false);
               }}
             >
-              <Text style={styles.modalLabel}>💵 Cash on Delivery (COD)</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <CashMoneyIcon size={18} color={colors.primary} />
+                <Text style={styles.modalLabel}>Cash on Delivery (COD)</Text>
+              </View>
               <Text style={styles.modalSubText}>Pay cash or UPI to rider on arrival</Text>
             </TouchableOpacity>
           </View>

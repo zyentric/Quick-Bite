@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,12 @@ import {
   TouchableOpacity,
   TouchableWithoutFeedback,
   TextInput,
+  Animated,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
-import { PackageIcon, WarningTriangleIcon } from '../icons/DeliveryIcons';
+import { PackageIcon, WarningTriangleIcon, DeliveryBikeIcon } from '../icons/DeliveryIcons';
 import { LockIcon } from '../icons';
 import { DeliveryOrder } from './DeliveryCard';
 
@@ -20,6 +23,8 @@ interface DeliveryConfirmModalProps {
   onConfirm: (pin: string) => void;
 }
 
+const PIN_LENGTH = 4;
+
 export default function DeliveryConfirmModal({
   visible,
   order,
@@ -29,27 +34,91 @@ export default function DeliveryConfirmModal({
   const colors = useThemeColors();
   const styles = getStyles(colors);
 
-  const [pin, setPin] = useState('');
+  const [digits, setDigits] = useState<string[]>(['', '', '', '']);
+  const [focusedIndex, setFocusedIndex] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
+
+  const inputRefs = useRef<(TextInput | null)[]>([]);
+  const scaleAnims = useRef(
+    Array.from({ length: PIN_LENGTH }, () => new Animated.Value(1))
+  ).current;
 
   useEffect(() => {
     if (visible) {
-      setPin('');
+      setDigits(['', '', '', '']);
+      setFocusedIndex(0);
       setErrorMsg('');
+      const timer = setTimeout(() => {
+        inputRefs.current[0]?.focus();
+      }, 150);
+      return () => clearTimeout(timer);
     }
   }, [visible]);
 
   if (!order) return null;
 
   const isCOD = order.paymentStatus === 'Pending';
+  const partnerEarning = Number(order.deliveryFee ?? 50);
+  const pinValue = digits.join('');
+
+  const triggerPop = (idx: number) => {
+    scaleAnims[idx].setValue(0.88);
+    Animated.spring(scaleAnims[idx], {
+      toValue: 1,
+      friction: 5,
+      tension: 180,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handleChangeDigit = (text: string, idx: number) => {
+    const cleaned = text.replace(/[^0-9]/g, '');
+    if (errorMsg) setErrorMsg('');
+
+    // Handle paste of full 4-digit PIN
+    if (cleaned.length > 1) {
+      const next = ['', '', '', ''];
+      for (let i = 0; i < PIN_LENGTH; i++) {
+        next[i] = cleaned[i] || '';
+        if (next[i]) triggerPop(i);
+      }
+      setDigits(next);
+      const lastFilled = Math.min(cleaned.length, PIN_LENGTH) - 1;
+      inputRefs.current[lastFilled]?.focus();
+      setFocusedIndex(lastFilled);
+      return;
+    }
+
+    const next = [...digits];
+    next[idx] = cleaned;
+    setDigits(next);
+
+    if (cleaned) {
+      triggerPop(idx);
+      if (idx < PIN_LENGTH - 1) {
+        inputRefs.current[idx + 1]?.focus();
+        setFocusedIndex(idx + 1);
+      }
+    }
+  };
+
+  const handleKeyPress = (e: any, idx: number) => {
+    if (e.nativeEvent.key === 'Backspace' && !digits[idx] && idx > 0) {
+      const next = [...digits];
+      next[idx - 1] = '';
+      setDigits(next);
+      inputRefs.current[idx - 1]?.focus();
+      setFocusedIndex(idx - 1);
+    }
+  };
 
   const handleConfirm = () => {
-    if (pin.trim().length !== 4) {
+    if (pinValue.length !== PIN_LENGTH) {
       setErrorMsg('Please enter the complete 4-digit PIN');
       return;
     }
     setErrorMsg('');
-    onConfirm(pin.trim());
+    onConfirm(pinValue);
   };
 
   return (
@@ -59,7 +128,10 @@ export default function DeliveryConfirmModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <View style={styles.modalOverlay}>
+      <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <TouchableWithoutFeedback onPress={onClose}>
           <View style={StyleSheet.absoluteFill} />
         </TouchableWithoutFeedback>
@@ -72,40 +144,68 @@ export default function DeliveryConfirmModal({
           <Text style={styles.modalTitle}>Confirm Delivery with PIN</Text>
 
           <Text style={styles.modalMessage}>
-            Ask the customer for the{' '}
-            <Text style={{ fontWeight: 'bold', color: colors.text }}>
+            Ask the customer for their{' '}
+            <Text style={{ fontWeight: '800', color: colors.text }}>
               4-digit Delivery PIN
             </Text>{' '}
-            shown on their tracking screen to complete order{' '}
-            <Text style={{ fontWeight: 'bold', color: colors.text }}>
+            to complete order{' '}
+            <Text style={{ fontWeight: '800', color: colors.text }}>
               #{order.id.slice(-6).toUpperCase()}
             </Text>
             .
           </Text>
 
-          {/* Secure 4-digit PIN input */}
+          {/* 4-Box Animated PIN Input */}
           <View style={styles.pinContainer}>
             <View style={styles.pinHeaderRow}>
               <LockIcon size={14} color={colors.primary} />
               <Text style={styles.pinLabel}>Customer Delivery PIN</Text>
             </View>
 
-            <TextInput
-              style={styles.pinInput}
-              placeholder="••••"
-              placeholderTextColor="#9CA3AF"
-              keyboardType="numeric"
-              maxLength={4}
-              value={pin}
-              onChangeText={(val) => {
-                setPin(val);
-                if (errorMsg) setErrorMsg('');
-              }}
-              textAlign="center"
-              autoFocus={true}
-            />
+            <View style={styles.pinBoxesRow}>
+              {digits.map((digit, idx) => {
+                const isFocused = focusedIndex === idx;
+                const isFilled = digit.length === 1;
+                return (
+                  <Animated.View
+                    key={idx}
+                    style={[
+                      styles.pinBoxWrap,
+                      isFocused && styles.pinBoxWrapFocused,
+                      isFilled && !isFocused && styles.pinBoxWrapFilled,
+                      { transform: [{ scale: scaleAnims[idx] }] },
+                    ]}
+                  >
+                    <TextInput
+                      ref={(ref) => {
+                        inputRefs.current[idx] = ref;
+                      }}
+                      style={styles.pinBoxInput}
+                      value={digit}
+                      onChangeText={(t) => handleChangeDigit(t, idx)}
+                      onKeyPress={(e) => handleKeyPress(e, idx)}
+                      onFocus={() => setFocusedIndex(idx)}
+                      keyboardType="number-pad"
+                      maxLength={4}
+                      selectTextOnFocus
+                      textAlign="center"
+                      placeholder="•"
+                      placeholderTextColor={colors.textMuted}
+                    />
+                  </Animated.View>
+                );
+              })}
+            </View>
 
             {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          </View>
+
+          {/* Partner Earning Pill */}
+          <View style={styles.earningPill}>
+            <DeliveryBikeIcon size={15} color="#065F46" />
+            <Text style={styles.earningPillText}>
+              You earn ₹{partnerEarning.toFixed(0)} upon completing this delivery
+            </Text>
           </View>
 
           {isCOD && (
@@ -126,18 +226,18 @@ export default function DeliveryConfirmModal({
               style={[
                 styles.modalConfirmBtn,
                 {
-                  backgroundColor: pin.trim().length === 4 ? '#10B981' : '#9CA3AF',
+                  backgroundColor: pinValue.length === PIN_LENGTH ? '#10B981' : '#9CA3AF',
                 },
               ]}
               onPress={handleConfirm}
               activeOpacity={0.85}
-              disabled={pin.trim().length !== 4}
+              disabled={pinValue.length !== PIN_LENGTH}
             >
               <Text style={styles.modalConfirmBtnText}>Verify & Deliver</Text>
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -146,29 +246,30 @@ const getStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     modalOverlay: {
       flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
+      backgroundColor: 'rgba(0, 0, 0, 0.58)',
       justifyContent: 'center',
       alignItems: 'center',
-      paddingHorizontal: 24,
+      paddingHorizontal: 22,
     },
     modalContent: {
       backgroundColor: colors.surface,
       width: '100%',
-      borderRadius: 24,
+      maxWidth: 400,
+      borderRadius: 26,
       padding: 24,
       alignItems: 'center',
       borderWidth: 1,
       borderColor: colors.border,
       shadowColor: '#000',
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.2,
-      shadowRadius: 10,
-      elevation: 10,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.25,
+      shadowRadius: 14,
+      elevation: 12,
     },
     iconCircle: {
-      width: 54,
-      height: 54,
-      borderRadius: 27,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
@@ -177,58 +278,100 @@ const getStyles = (colors: ThemeColors) =>
       marginBottom: 14,
     },
     modalTitle: {
-      fontSize: 18,
+      fontSize: 19,
       fontWeight: '800',
       color: colors.text,
-      marginBottom: 8,
+      marginBottom: 6,
       textAlign: 'center',
     },
     modalMessage: {
       fontSize: 13,
       color: colors.textMuted,
       textAlign: 'center',
-      lineHeight: 18,
+      lineHeight: 19,
       marginBottom: 16,
     },
     pinContainer: {
       width: '100%',
       backgroundColor: colors.background,
-      borderRadius: 16,
-      padding: 14,
+      borderRadius: 18,
+      padding: 16,
       borderWidth: 1,
       borderColor: colors.border,
-      marginBottom: 16,
+      marginBottom: 12,
       alignItems: 'center',
     },
     pinHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      marginBottom: 10,
+      marginBottom: 12,
     },
     pinLabel: {
       fontSize: 12,
       fontWeight: '700',
       color: colors.text,
     },
-    pinInput: {
-      width: 140,
-      height: 50,
+    pinBoxesRow: {
+      flexDirection: 'row',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    pinBoxWrap: {
+      width: 52,
+      height: 58,
+      borderRadius: 14,
       backgroundColor: colors.surface,
-      borderRadius: 12,
-      borderWidth: 2,
+      borderWidth: 1.5,
+      borderColor: colors.border,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    pinBoxWrapFocused: {
       borderColor: colors.primary,
+      borderWidth: 2,
+      shadowColor: colors.primary,
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.2,
+      shadowRadius: 4,
+      elevation: 3,
+    },
+    pinBoxWrapFilled: {
+      borderColor: '#10B981',
+      backgroundColor: 'rgba(16, 185, 129, 0.06)',
+    },
+    pinBoxInput: {
+      width: '100%',
+      height: '100%',
       fontSize: 24,
       fontWeight: '900',
       color: colors.text,
-      letterSpacing: 8,
       textAlign: 'center',
     },
     errorText: {
       color: '#EF4444',
-      fontSize: 11,
+      fontSize: 11.5,
       fontWeight: '700',
-      marginTop: 6,
+      marginTop: 10,
+    },
+    earningPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(16, 185, 129, 0.3)',
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 12,
+      marginBottom: 12,
+      width: '100%',
+    },
+    earningPillText: {
+      fontSize: 12.5,
+      fontWeight: '800',
+      color: '#065F46',
+      flex: 1,
     },
     codWarningBox: {
       flexDirection: 'row',
@@ -239,7 +382,7 @@ const getStyles = (colors: ThemeColors) =>
       borderColor: '#FDA4AF',
       padding: 10,
       borderRadius: 12,
-      marginBottom: 18,
+      marginBottom: 16,
       width: '100%',
     },
     codWarningText: {
@@ -253,13 +396,14 @@ const getStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       gap: 12,
       width: '100%',
+      marginTop: 4,
     },
     modalCancelBtn: {
       flex: 1,
       backgroundColor: colors.background,
       borderWidth: 1,
       borderColor: colors.border,
-      paddingVertical: 12,
+      paddingVertical: 13,
       borderRadius: 22,
       alignItems: 'center',
     },
@@ -270,7 +414,7 @@ const getStyles = (colors: ThemeColors) =>
     },
     modalConfirmBtn: {
       flex: 1,
-      paddingVertical: 12,
+      paddingVertical: 13,
       borderRadius: 22,
       alignItems: 'center',
     },

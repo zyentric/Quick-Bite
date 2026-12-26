@@ -52,8 +52,12 @@ export default function PasswordSettingScreen() {
       showAlert('Required Fields', 'Please fill in all password fields.');
       return;
     }
-    if (newPassword.length < 6) {
-      showAlert('Weak Password', 'New password must be at least 6 characters.');
+    const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{6,}$/;
+    if (!strongPasswordRegex.test(newPassword)) {
+      showAlert(
+        'Weak Password',
+        'New password must be at least 6 characters and include 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character.'
+      );
       return;
     }
     if (newPassword !== confirmPassword) {

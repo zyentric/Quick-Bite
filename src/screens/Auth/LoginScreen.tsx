@@ -25,6 +25,7 @@ import CustomLoader from '../../components/CustomLoader';
 import { API_URL } from '../../config/api';
 import Icons from '../../constants/icons';
 import safeStorage from '../../utils/storage';
+import { isBiometricAvailable, authenticateWithBiometrics } from '../../utils/biometricAuth';
 
 import {
   EyeIcon,
@@ -122,19 +123,17 @@ export default function LoginScreen() {
       await setRole(userRole as any);
       await setUserId(targetUserId);
 
-      // Save for quick biometric sign-in next time
+      // Save for quick biometric sign-in next time (persists across logout)
       try {
-        await safeStorage.setItem(
-          'lastLoginUser',
-          JSON.stringify({
-            email: trimmedEmail,
-            role: userRole,
-            userId: targetUserId,
-            name: resData.user?.name,
-            accessToken: resData.accessToken,
-            refreshToken: resData.refreshToken || '',
-          })
-        );
+        const bioPayload = JSON.stringify({
+          email: trimmedEmail,
+          role: userRole,
+          userId: targetUserId,
+          name: resData.user?.name,
+          refreshToken: resData.refreshToken || '',
+        });
+        await safeStorage.setItem('lastLoginUser', bioPayload);
+        await safeStorage.setItem('@quickbite_biometric_creds', bioPayload);
       } catch {}
 
       // Route automatically based on user's registered role
@@ -158,82 +157,95 @@ export default function LoginScreen() {
     }
   };
 
-  /** Trigger Biometric Fingerprint Scan & Automatic Authentication */
-  const handleStartBiometric = () => {
-    setBiometricModalVisible(true);
-    setBiometricStatus('scanning');
-    setBiometricMessage('Scanning fingerprint sensor...');
+  /** Trigger OS-Native BiometricPrompt Verification & Sign In */
+  const handleStartBiometric = async () => {
+    try {
+      const saved =
+        (await safeStorage.getItem('@quickbite_biometric_creds')) ||
+        (await safeStorage.getItem('lastLoginUser'));
+      let targetRole = 'customer';
+      let targetUserId: string | null = null;
+      let accessToken: string | null = null;
+      let refreshToken: string | null = null;
 
-    // Simulate native biometric hardware verification cycle (1.2s)
-    setTimeout(async () => {
-      try {
-        // Check if a previously logged in account exists
-        const saved = await safeStorage.getItem('lastLoginUser');
-        let targetEmail = 'customer@quickbite.com';
-        let targetRole = 'customer';
-        let targetUserId: string | null = null;
-        let accessToken: string | null = null;
-        let refreshToken: string | null = null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed.role) targetRole = parsed.role;
+        if (parsed.userId) targetUserId = parsed.userId;
+        if (parsed.accessToken) accessToken = parsed.accessToken;
+        if (parsed.refreshToken) refreshToken = parsed.refreshToken;
+      }
 
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.email) targetEmail = parsed.email;
-          if (parsed.role) targetRole = parsed.role;
-          if (parsed.userId) targetUserId = parsed.userId;
-          if (parsed.accessToken) accessToken = parsed.accessToken;
-          if (parsed.refreshToken) refreshToken = parsed.refreshToken;
+      if (!refreshToken && !accessToken) {
+        showCustomAlert(
+          'Sign In Required',
+          'Please sign in with your email and password once to enable native biometric login.'
+        );
+        return;
+      }
+
+      const availability = await isBiometricAvailable();
+      if (!availability.available) {
+        showCustomAlert(
+          'Biometrics Unavailable',
+          'No fingerprint or face biometric is enrolled on this device.'
+        );
+        return;
+      }
+
+      const authResult = await authenticateWithBiometrics(
+        'Sign in to QuickBite',
+        'Use your device fingerprint or face to continue'
+      );
+
+      if (!authResult.success) {
+        if (!authResult.cancelled && authResult.error) {
+          showCustomAlert('Biometric Verification Failed', authResult.error);
         }
+        return;
+      }
 
-        // If stored tokens exist, use them directly; otherwise login with verified biometric credentials
-        if (!accessToken) {
-          const res = await fetch(`${API_URL}/users/login`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: targetEmail, password: 'password123' }),
-          });
-          const data = await res.json();
-          if (res.ok && data.accessToken) {
-            accessToken = data.accessToken;
-            refreshToken = data.refreshToken || '';
-            targetRole = (data.user?.role || targetRole).toLowerCase();
-            targetUserId = data.user?.id || data.user?._id;
+      // Exchange stored refreshToken for a fresh accessToken
+      if (refreshToken) {
+        const refreshRes = await fetch(`${API_URL}/users/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (refreshRes.ok) {
+          const refreshData = await refreshRes.json();
+          if (refreshData.accessToken) {
+            accessToken = refreshData.accessToken;
           }
         }
-
-        if (accessToken) {
-          setBiometricStatus('success');
-          setBiometricMessage('Fingerprint Verified! Logging in...');
-
-          await saveTokens(accessToken, refreshToken || '');
-          await setRole(targetRole as any);
-          await setUserId(targetUserId);
-          await refreshUserProfile();
-
-          const targetRoute =
-            targetRole === 'shopkeeper'
-              ? 'ShopkeeperDashboard'
-              : targetRole === 'delivery_man'
-              ? 'DeliveryDashboard'
-              : 'MainTabs';
-
-          setTimeout(() => {
-            setBiometricModalVisible(false);
-            navigation.dispatch(
-              CommonActions.reset({
-                index: 0,
-                routes: [{ name: targetRoute }],
-              })
-            );
-          }, 600);
-        } else {
-          setBiometricStatus('error');
-          setBiometricMessage('Biometric token mismatch. Please sign in with password first.');
-        }
-      } catch (err: any) {
-        setBiometricStatus('error');
-        setBiometricMessage('Sensor error: ' + (err?.message || 'Verification failed'));
       }
-    }, 1200);
+
+      if (!accessToken) {
+        showCustomAlert('Session Expired', 'Please sign in with your email and password again.');
+        return;
+      }
+
+      await saveTokens(accessToken, refreshToken || '');
+      await setRole(targetRole as any);
+      await setUserId(targetUserId);
+      await refreshUserProfile();
+
+      const targetRoute =
+        targetRole === 'shopkeeper'
+          ? 'ShopkeeperDashboard'
+          : targetRole === 'delivery_man'
+          ? 'DeliveryDashboard'
+          : 'MainTabs';
+
+      navigation.dispatch(
+        CommonActions.reset({
+          index: 0,
+          routes: [{ name: targetRoute }],
+        })
+      );
+    } catch (err: any) {
+      showCustomAlert('Biometric Error', err?.message || 'Verification failed');
+    }
   };
 
   return (
@@ -418,43 +430,16 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Social Logins */}
+            {/* Hardware Security Trust Note */}
             <View style={styles.socialSection}>
               <View style={styles.dividerRow}>
                 <View style={styles.dividerLine} />
-                <Text style={styles.orText}>or continue with</Text>
+                <Text style={styles.orText}>protected by QuickBite security</Text>
                 <View style={styles.dividerLine} />
               </View>
-
-              <View style={styles.socialIconsRow}>
-                <TouchableOpacity
-                  onPress={() =>
-                    showCustomAlert(
-                      'Google Authentication',
-                      'Google One-Tap sign-in will securely connect your account.'
-                    )
-                  }
-                  style={styles.socialButton}
-                  activeOpacity={0.8}
-                >
-                  <Image source={Icons.google} style={styles.socialIconImg} />
-                  <Text style={styles.socialButtonText}>Google</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() =>
-                    showCustomAlert(
-                      'Facebook Authentication',
-                      'Facebook sign-in will securely connect your account.'
-                    )
-                  }
-                  style={styles.socialButton}
-                  activeOpacity={0.8}
-                >
-                  <Image source={Icons.facebook} style={styles.socialIconImg} />
-                  <Text style={styles.socialButtonText}>Facebook</Text>
-                </TouchableOpacity>
-              </View>
+              <Text style={{ textAlign: 'center', fontSize: 12, color: colors.textMuted, lineHeight: 18 }}>
+                Biometric sign-in uses your Android system prompt. QuickBite never stores or transmits your fingerprint or face data.
+              </Text>
             </View>
 
             {/* Sign Up Prompt */}
@@ -470,78 +455,6 @@ export default function LoginScreen() {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
-
-      {/* Biometric Sensor Modal */}
-      <Modal
-        visible={biometricModalVisible}
-        transparent={true}
-        animationType="fade"
-        onRequestClose={() => setBiometricModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.biometricModalCard}>
-            <View style={styles.biometricHeader}>
-              <Text style={styles.biometricTitle}>Biometric Authentication</Text>
-              <Text style={styles.biometricSubTitle}>QuickBite Hardware Security</Text>
-            </View>
-
-            {/* Sensor Scanner Circle Visual */}
-            <View style={styles.sensorContainer}>
-              <View
-                style={[
-                  styles.sensorGlowRing,
-                  biometricStatus === 'scanning' && styles.sensorGlowRingScanning,
-                  biometricStatus === 'success' && styles.sensorGlowRingSuccess,
-                  biometricStatus === 'error' && styles.sensorGlowRingError,
-                ]}
-              >
-                {biometricStatus === 'success' ? (
-                  <View style={styles.successIconCircle}>
-                    <CheckIcon color="#FFFFFF" size={32} />
-                  </View>
-                ) : (
-                  <FingerprintIcon
-                    color={
-                      biometricStatus === 'scanning'
-                        ? colors.primary
-                        : biometricStatus === 'error'
-                        ? colors.error
-                        : colors.primary
-                    }
-                    size={64}
-                  />
-                )}
-              </View>
-
-              {biometricStatus === 'scanning' && (
-                <ActivityIndicator
-                  size="small"
-                  color={colors.primary}
-                  style={{ marginTop: 12 }}
-                />
-              )}
-            </View>
-
-            <Text
-              style={[
-                styles.biometricStatusText,
-                biometricStatus === 'success' && styles.biometricStatusSuccess,
-                biometricStatus === 'error' && styles.biometricStatusError,
-              ]}
-            >
-              {biometricMessage}
-            </Text>
-
-            <TouchableOpacity
-              style={styles.cancelBiometricBtn}
-              onPress={() => setBiometricModalVisible(false)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.cancelBiometricText}>Use Password Instead</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 }
