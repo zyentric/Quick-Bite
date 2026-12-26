@@ -1,12 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Image,
-  Dimensions,
   Platform,
+  Animated,
 } from 'react-native';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
@@ -14,8 +14,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 import { useCart } from '../../context/CartContext';
 import Icons from '../../constants/icons';
-
-const { width } = Dimensions.get('window');
 
 interface TabConfig {
   name: string;
@@ -63,6 +61,18 @@ export function CustomBottomTabBar({
   const { totalItems } = useCart();
   const styles = getStyles(colors, insets.bottom);
 
+  const [barWidth, setBarWidth] = useState(0);
+  const indicatorAnim = useRef(new Animated.Value(state.index)).current;
+
+  useEffect(() => {
+    Animated.spring(indicatorAnim, {
+      toValue: state.index,
+      useNativeDriver: true,
+      friction: 8,
+      tension: 75,
+    }).start();
+  }, [state.index, indicatorAnim]);
+
   // Check if current focused route specifies hidden tab bar
   const focusedRoute = state.routes[state.index];
   const focusedOptions = descriptors[focusedRoute?.key]?.options;
@@ -76,12 +86,37 @@ export function CustomBottomTabBar({
     return null;
   }
 
+  const innerBarWidth = barWidth > 18 ? barWidth - 18 : 0;
+  const slotWidth = innerBarWidth > 0 && state.routes.length > 0 ? innerBarWidth / state.routes.length : 0;
+  const pillWidth = slotWidth > 8 ? slotWidth - 8 : slotWidth;
+
   return (
     <View style={styles.tabBarWrapper} pointerEvents="box-none">
-      {/* Floating Island Shell */}
-      <View style={styles.tabBarContainer}>
-        {/* Subtle Center Notch / Dome Curve */}
-        <View style={styles.centerDomeBackdrop} />
+      <View
+        style={styles.tabBarContainer}
+        onLayout={(e) => setBarWidth(e.nativeEvent.layout.width)}
+      >
+        {/* Smooth Sliding Active Pill Background */}
+        {slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.slidingActivePill,
+              {
+                width: pillWidth,
+                opacity: state.routes[state.index]?.name === 'FoodMenu' ? 0 : 1,
+                transform: [
+                  {
+                    translateX: indicatorAnim.interpolate({
+                      inputRange: state.routes.map((_, i) => i),
+                      outputRange: state.routes.map((_, i) => 8 + slotWidth * i + (slotWidth - pillWidth) / 2),
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        )}
 
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key];
@@ -143,11 +178,6 @@ export function CustomBottomTabBar({
                 >
                   {config.label}
                 </Text>
-                {isFocused ? (
-                  <View style={styles.activeGlowDash} />
-                ) : (
-                  <View style={styles.inactiveDashPlaceholder} />
-                )}
               </TouchableOpacity>
             );
           }
@@ -191,13 +221,6 @@ export function CustomBottomTabBar({
               >
                 {config.label}
               </Text>
-
-              {/* Glowing Neon Indicator Dash below active label */}
-              {isFocused ? (
-                <View style={styles.activeGlowDash} />
-              ) : (
-                <View style={styles.inactiveDashPlaceholder} />
-              )}
             </TouchableOpacity>
           );
         })}
@@ -219,61 +242,59 @@ const getStyles = (colors: ThemeColors, bottomInset: number) =>
     },
     tabBarContainer: {
       flexDirection: 'row',
-      backgroundColor: '#161412', // Deep matte charcoal from reference design
-      borderRadius: 36,
-      paddingTop: 10,
-      paddingBottom: 8,
+      height: 64,
+      backgroundColor: colors.surface,
+      borderRadius: 28,
       paddingHorizontal: 8,
-      borderWidth: 1.2,
-      borderColor: 'rgba(255, 255, 255, 0.09)', // Subtle frosted glass ambient rim
+      borderWidth: 1,
+      borderColor: colors.border,
       shadowColor: '#000000',
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.5,
-      shadowRadius: 18,
-      elevation: 16,
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.14,
+      shadowRadius: 16,
+      elevation: 12,
       alignItems: 'center',
       justifyContent: 'space-around',
     },
-    centerDomeBackdrop: {
+    slidingActivePill: {
       position: 'absolute',
-      top: -16,
-      alignSelf: 'center',
-      width: 76,
-      height: 36,
-      borderTopLeftRadius: 38,
-      borderTopRightRadius: 38,
-      backgroundColor: '#161412',
-      borderWidth: 1.2,
-      borderColor: 'rgba(255, 255, 255, 0.09)',
-      borderBottomWidth: 0,
+      top: 7,
+      bottom: 7,
+      left: 0,
+      borderRadius: 20,
+      backgroundColor: 'rgba(232, 93, 34, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(232, 93, 34, 0.25)',
     },
     tabButton: {
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingVertical: 2,
+      height: '100%',
+      zIndex: 2,
     },
     heroTabButton: {
       flex: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: -22, // Elevates the circular hero button above the dome
+      marginTop: -20,
+      zIndex: 3,
     },
     heroCircleButton: {
-      width: 52,
-      height: 52,
-      borderRadius: 26,
-      backgroundColor: colors.primary, // Brand Orange from our theme (#E85D22)
+      width: 50,
+      height: 50,
+      borderRadius: 25,
+      backgroundColor: colors.primary,
       justifyContent: 'center',
       alignItems: 'center',
-      borderWidth: 2.5,
-      borderColor: '#161412',
+      borderWidth: 3,
+      borderColor: colors.surface,
       shadowColor: colors.primary,
       shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.6,
+      shadowOpacity: 0.4,
       shadowRadius: 10,
       elevation: 10,
-      marginBottom: 3,
+      marginBottom: 2,
     },
     heroCircleButtonActive: {
       transform: [{ scale: 1.06 }],
@@ -296,11 +317,11 @@ const getStyles = (colors: ThemeColors, bottomInset: number) =>
       letterSpacing: 0.2,
     },
     heroLabelActive: {
-      color: '#FFFFFF',
+      color: colors.primary,
       fontWeight: '800',
     },
     heroLabelInactive: {
-      color: '#8C827A',
+      color: colors.textMuted,
       fontWeight: '600',
     },
     iconContainer: {
@@ -316,13 +337,13 @@ const getStyles = (colors: ThemeColors, bottomInset: number) =>
       resizeMode: 'contain',
     },
     tabIconActive: {
-      tintColor: '#FFFFFF', // Bright crisp white on active
+      tintColor: colors.primary,
       opacity: 1,
-      transform: [{ scale: 1.05 }],
+      transform: [{ scale: 1.06 }],
     },
     tabIconInactive: {
-      tintColor: '#8C827A', // Soft muted charcoal/silver outline
-      opacity: 0.65,
+      tintColor: colors.textMuted,
+      opacity: 0.75,
     },
     tabLabel: {
       fontSize: 11,
@@ -330,12 +351,12 @@ const getStyles = (colors: ThemeColors, bottomInset: number) =>
       letterSpacing: 0.2,
     },
     tabLabelActive: {
-      color: '#FFFFFF',
+      color: colors.primary,
       fontWeight: '800',
     },
     tabLabelInactive: {
-      color: '#8C827A',
-      fontWeight: '500',
+      color: colors.textMuted,
+      fontWeight: '600',
     },
     activeGlowDash: {
       width: 20,
@@ -366,8 +387,8 @@ const getStyles = (colors: ThemeColors, bottomInset: number) =>
       paddingHorizontal: 4,
       justifyContent: 'center',
       alignItems: 'center',
-      borderWidth: 1.2,
-      borderColor: '#161412',
+      borderWidth: 1.5,
+      borderColor: colors.surface,
     },
     badgeText: {
       color: '#FFFFFF',

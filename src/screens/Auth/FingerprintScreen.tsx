@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../types';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 import { FingerprintIcon } from '../../components/VectorIcons';
+import { authenticateWithBiometrics } from '../../utils/biometricAuth';
 
 const { height } = Dimensions.get('window');
 
@@ -49,7 +50,15 @@ export default function FingerprintScreen() {
 
         <TouchableOpacity 
           style={styles.fingerprintContainer} 
-          onPress={() => setIsActive(!isActive)}
+          onPress={async () => {
+            const res = await authenticateWithBiometrics(
+              'Verify Fingerprint',
+              'Confirm your device fingerprint to enable quick sign-in'
+            );
+            if (res.success) {
+              setIsActive(true);
+            }
+          }}
           activeOpacity={0.9}
         >
           <FingerprintIcon 

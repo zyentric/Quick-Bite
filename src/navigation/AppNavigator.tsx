@@ -50,6 +50,7 @@ import DeliveryOrderDetailsScreen from '../screens/Home/DeliveryOrderDetailsScre
 import DeliveryProfileScreen from '../screens/Delivery/DeliveryProfileScreen';
 import ShopkeeperOrderDetailsScreen from '../screens/Shopkeeper/ShopkeeperOrderDetailsScreen';
 import RestaurantProfileScreen from '../screens/Shopkeeper/RestaurantProfileScreen';
+import ManageMenuScreen from '../screens/Shopkeeper/ManageMenuScreen';
 import ChatScreen from '../screens/Chat/ChatScreen';
 import { useCart } from '../context/CartContext';
 import { useThemeColors } from '../theme/colors';
@@ -141,20 +142,14 @@ export default function AppNavigator() {
         <Stack.Screen 
           name="RestaurantDetails" 
           component={RestaurantDetailsScreen} 
-          options={{ 
-            headerShown: true, 
-            title: '',
-            headerBackVisible: false,
-            headerTintColor: colors.text,
-            headerShadowVisible: false,
-            headerStyle: { backgroundColor: colors.background }
-          }} 
+          options={{ headerShown: false }} 
         />
         
         {/* Shopkeeper Screens */}
         <Stack.Screen name="ShopkeeperDashboard" component={ShopkeeperDashboardScreen} />
         <Stack.Screen name="ShopkeeperOrderDetails" component={ShopkeeperOrderDetailsScreen} />
         <Stack.Screen name="RestaurantProfile" component={RestaurantProfileScreen} />
+        <Stack.Screen name="ManageMenu" component={ManageMenuScreen} />
 
         {/* Delivery Man Screens */}
         <Stack.Screen name="DeliveryDashboard" component={DeliveryDashboardScreen} />

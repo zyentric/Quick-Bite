@@ -60,25 +60,25 @@ const STATUS_INFO: Record<
   },
   Preparing: {
     label: 'Preparing in Kitchen',
-    desc: 'Chef is preparing your fresh meal 👨‍🍳',
+    desc: 'Your meal is being freshly prepared',
     eta: '20-25 mins',
     stepIdx: 2,
   },
   ReadyForPickup: {
     label: 'Order Ready',
-    desc: 'Food is packed & waiting for delivery partner 🥡',
+    desc: 'Packed and waiting for pickup',
     eta: '15-20 mins',
     stepIdx: 3,
   },
   OutForDelivery: {
     label: 'Out for Delivery',
-    desc: 'Rider is on the way to your doorstep 🛵',
+    desc: 'Your delivery partner is on the way',
     eta: '10-15 mins',
     stepIdx: 4,
   },
   Delivered: {
-    label: 'Delivered Successfully',
-    desc: 'Delivered at your doorstep. Enjoy your meal! 🎉',
+    label: 'Delivered',
+    desc: 'Delivered to your doorstep. Enjoy your meal!',
     eta: 'Delivered',
     stepIdx: 5,
   },
@@ -117,7 +117,7 @@ export default function DeliveryTimeScreen() {
       ? `${savedAddress.addressLine1}, ${savedAddress.city}`
       : 'Registered Delivery Address');
 
-  const [orderStatus, setOrderStatus] = useState<string>('OutForDelivery');
+  const [orderStatus, setOrderStatus] = useState<string>('Placed');
   const [orderItems, setOrderItems] = useState<RawOrderItem[]>([]);
   const [fetchedOrder, setFetchedOrder] = useState<CustomerOrderSummary | null>(null);
   const [ratingSheetVisible, setRatingSheetVisible] = useState<boolean>(false);
@@ -147,8 +147,9 @@ export default function DeliveryTimeScreen() {
 
     // Live WebSocket status subscription
     const unsubWs = wsService.subscribe((evt) => {
-      if (evt.orderId === orderId && evt.type === 'ORDER_STATUS_CHANGED') {
+      if (evt.orderId === orderId && (evt.type === 'ORDER_STATUS_CHANGED' || evt.type === 'DELIVERY_CLAIMED' || evt.type === 'ORDER_CANCELLED')) {
         setOrderStatus(evt.status);
+        fetchOrder();
         if (evt.status === 'Delivered' && !hasAutoPromptedRating.current) {
           hasAutoPromptedRating.current = true;
           setTimeout(() => setRatingSheetVisible(true), 900);
@@ -157,7 +158,12 @@ export default function DeliveryTimeScreen() {
     });
 
     const poll = setInterval(fetchOrder, 15000);
-    return () => {
+    const shopLoc = (fetchedOrder as any)?.shopkeeper?.currentLocation || (fetchedOrder as any)?.shopkeeper?.savedAddresses?.[0];
+  const restLat = shopLoc?.latitude || RESTAURANT_LAT;
+  const restLng = shopLoc?.longitude || RESTAURANT_LNG;
+  const driverLoc = (deliveryMan as any)?.currentLocation;
+
+  return () => {
       clearInterval(poll);
       unsubWs();
     };
@@ -178,6 +184,11 @@ export default function DeliveryTimeScreen() {
     ? `${deliveryMan.vehicleType || 'Vehicle'} • ${deliveryMan.vehicleNumber}`
     : deliveryMan?.vehicleType || 'Delivery Partner';
   const riderAvatar = deliveryMan?.profilePicture;
+
+  const shopLoc = (fetchedOrder as any)?.shopkeeper?.currentLocation || (fetchedOrder as any)?.shopkeeper?.savedAddresses?.[0];
+  const restLat = shopLoc?.latitude || RESTAURANT_LAT;
+  const restLng = shopLoc?.longitude || RESTAURANT_LNG;
+  const driverLoc = (deliveryMan as any)?.currentLocation;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -225,15 +236,19 @@ export default function DeliveryTimeScreen() {
 
           {/* Interactive GPS Leaflet Map */}
           <TrackingMap
-            startLat={RESTAURANT_LAT}
-            startLng={RESTAURANT_LNG}
+            startLat={restLat}
+            startLng={restLng}
             destLat={destLat}
             destLng={destLng}
+            orderStatus={orderStatus}
+            driverLat={driverLoc?.latitude}
+            driverLng={driverLoc?.longitude}
           />
 
           {/* Delivery Partner / Rider Card */}
           <TrackingRiderCard
             isAssigned={isAssigned}
+            isCompleted={orderStatus === 'Delivered' || orderStatus === 'Cancelled'}
             riderName={riderName}
             riderPhone={riderPhone}
             vehicleInfo={riderVehicle}

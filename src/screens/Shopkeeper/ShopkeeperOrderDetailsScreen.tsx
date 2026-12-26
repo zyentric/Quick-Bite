@@ -265,9 +265,13 @@ export default function ShopkeeperOrderDetailsScreen() {
       sum + Number(it.menuItem?.price || it.price || 0) * Number(it.quantity || 1),
     0
   );
-  const packagingFee = 10;
-  const taxes = Number((subtotal * 0.05).toFixed(2));
-  const grandTotal = Number(order.totalAmount || subtotal + packagingFee + taxes);
+  const packagingFee = Number(order.packagingFee ?? 0);
+  const deliveryFee = Number(order.deliveryFee ?? 0);
+  const discount = Number(order.discount ?? 0);
+  const taxes = Number(order.tax ?? 0);
+  const grandTotal = Number(
+    order.totalAmount ?? Math.max(0, subtotal + packagingFee + deliveryFee + taxes - discount)
+  );
   const totalItemCount = items.reduce((sum: number, it: any) => sum + Number(it.quantity || 1), 0);
   const orderDisplayId = order.id?.slice(-6).toUpperCase() || order._id?.slice(-6).toUpperCase() || '';
 
@@ -456,26 +460,28 @@ export default function ShopkeeperOrderDetailsScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Text style={styles.cardTitle}>Customer & Delivery Address</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <TouchableOpacity
-                style={[styles.callBtn, { backgroundColor: 'rgba(37, 99, 235, 0.15)', borderColor: '#3B82F6' }]}
-                onPress={handleChatWithCustomer}
-                activeOpacity={0.8}
-              >
-                <ChatBubbleIcon size={13} color="#3B82F6" />
-                <Text style={[styles.callBtnText, { color: '#3B82F6' }]}>Chat</Text>
-              </TouchableOpacity>
-              {customerPhone ? (
+            {order.status !== 'Delivered' && order.status !== 'Cancelled' ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <TouchableOpacity
-                  style={styles.callBtn}
-                  onPress={() => handleCallCustomer(customerPhone)}
+                  style={[styles.callBtn, { backgroundColor: 'rgba(37, 99, 235, 0.15)', borderColor: '#3B82F6' }]}
+                  onPress={handleChatWithCustomer}
                   activeOpacity={0.8}
                 >
-                  <PhoneCallIcon size={14} color="#10B981" />
-                  <Text style={styles.callBtnText}>Call</Text>
+                  <ChatBubbleIcon size={13} color="#3B82F6" />
+                  <Text style={[styles.callBtnText, { color: '#3B82F6' }]}>Chat</Text>
                 </TouchableOpacity>
-              ) : null}
-            </View>
+                {customerPhone ? (
+                  <TouchableOpacity
+                    style={styles.callBtn}
+                    onPress={() => handleCallCustomer(customerPhone)}
+                    activeOpacity={0.8}
+                  >
+                    <PhoneCallIcon size={14} color="#10B981" />
+                    <Text style={styles.callBtnText}>Call</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
           </View>
 
           <Text style={styles.customerName}>{order.user?.name || 'Customer'}</Text>
@@ -504,7 +510,7 @@ export default function ShopkeeperOrderDetailsScreen() {
               <DeliveryBikeIcon size={18} color="#7C3AED" />
               <Text style={styles.cardTitle}>Delivery Hero</Text>
             </View>
-            {order.deliveryMan ? (
+            {order.deliveryMan && order.status !== 'Delivered' && order.status !== 'Cancelled' ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <TouchableOpacity
                   style={[styles.callBtn, { backgroundColor: 'rgba(124, 58, 237, 0.15)', borderColor: '#7C3AED' }]}
@@ -567,15 +573,33 @@ export default function ShopkeeperOrderDetailsScreen() {
             <Text style={styles.billValue}>₹{subtotal.toFixed(2)}</Text>
           </View>
 
-          <View style={styles.billRow}>
-            <Text style={styles.billLabel}>Kitchen Packaging & Handling</Text>
-            <Text style={styles.billValue}>₹{packagingFee.toFixed(2)}</Text>
-          </View>
+          {packagingFee > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Kitchen Packaging & Handling</Text>
+              <Text style={styles.billValue}>₹{packagingFee.toFixed(2)}</Text>
+            </View>
+          )}
 
-          <View style={styles.billRow}>
-            <Text style={styles.billLabel}>Taxes & GST (5%)</Text>
-            <Text style={styles.billValue}>₹{taxes.toFixed(2)}</Text>
-          </View>
+          {deliveryFee > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Delivery Fee</Text>
+              <Text style={styles.billValue}>₹{deliveryFee.toFixed(2)}</Text>
+            </View>
+          )}
+
+          {taxes > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Taxes & GST</Text>
+              <Text style={styles.billValue}>₹{taxes.toFixed(2)}</Text>
+            </View>
+          )}
+
+          {discount > 0 && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Discount</Text>
+              <Text style={[styles.billValue, { color: '#10B981' }]}>-₹{discount.toFixed(2)}</Text>
+            </View>
+          )}
 
           <View style={styles.billDivider} />
 

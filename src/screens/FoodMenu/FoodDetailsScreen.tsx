@@ -23,7 +23,7 @@ import { useFavorites } from '../../context/FavoritesContext';
 import { addRecentlyViewedItem } from '../../utils/recentItems';
 import { API_URL } from '../../config/api';
 import Icons from '../../constants/icons';
-import { ClockIcon, StarIcon, PercentIcon, HeartIcon } from '../../components/icons';
+import { ClockIcon, StarIcon, PercentIcon, HeartIcon, LeafIcon, ShieldCheckIcon, FireIcon, SparkleIcon } from '../../components/icons';
 import ProductDetailSkeleton from '../../components/skeleton/ProductDetailSkeleton';
 
 const { width } = Dimensions.get('window');
@@ -345,22 +345,12 @@ export default function FoodDetailsScreen() {
     (reviewsList.length > 0
       ? reviewsList.reduce((acc, r) => acc + r.rating, 0) / reviewsList.length
       : 4.8);
-  const ratingCount =
-    reviewsList.length > 0 ? reviewsList.length : Math.floor(180 + ((item.price * 7) % 320));
+  const ratingCount = reviewsList.length;
 
   const starBreakdown = useMemo(() => {
-    if (reviewsList.length === 0) {
-      return [
-        { star: '5★', pct: '80%', count: 0 },
-        { star: '4★', pct: '15%', count: 0 },
-        { star: '3★', pct: '3%', count: 0 },
-        { star: '2★', pct: '1%', count: 0 },
-        { star: '1★', pct: '1%', count: 0 },
-      ];
-    }
     return [5, 4, 3, 2, 1].map((starNum) => {
       const count = reviewsList.filter((r) => Math.round(r.rating) === starNum).length;
-      const pct = Math.round((count / reviewsList.length) * 100);
+      const pct = reviewsList.length > 0 ? Math.round((count / reviewsList.length) * 100) : 0;
       return {
         star: `${starNum}★`,
         pct: `${pct}%`,
@@ -518,17 +508,17 @@ export default function FoodDetailsScreen() {
             <View style={styles.qualityHighlightsContainer}>
               <View style={styles.qualityItem}>
                 <View style={[styles.qualityIconBox, { backgroundColor: '#ECFDF5' }]}>
-                  <Text style={styles.qualityEmoji}>🌿</Text>
+                  <LeafIcon size={18} color="#059669" />
                 </View>
                 <View style={styles.qualityTexts}>
-                  <Text style={styles.qualityTitle}>100% Fresh</Text>
-                  <Text style={styles.qualitySub}>Farm fresh ingredients</Text>
+                  <Text style={styles.qualityTitle}>Farm Fresh</Text>
+                  <Text style={styles.qualitySub}>Fresh ingredients</Text>
                 </View>
               </View>
 
               <View style={styles.qualityItem}>
                 <View style={[styles.qualityIconBox, { backgroundColor: '#EFF6FF' }]}>
-                  <Text style={styles.qualityEmoji}>🛡️</Text>
+                  <ShieldCheckIcon size={18} color="#2563EB" />
                 </View>
                 <View style={styles.qualityTexts}>
                   <Text style={styles.qualityTitle}>Hygiene 5★</Text>
@@ -538,21 +528,21 @@ export default function FoodDetailsScreen() {
 
               <View style={styles.qualityItem}>
                 <View style={[styles.qualityIconBox, { backgroundColor: '#FFF7ED' }]}>
-                  <Text style={styles.qualityEmoji}>⚡</Text>
+                  <FireIcon size={18} color="#EA580C" />
                 </View>
                 <View style={styles.qualityTexts}>
-                  <Text style={styles.qualityTitle}>Hot & Fresh</Text>
+                  <Text style={styles.qualityTitle}>Made Fresh</Text>
                   <Text style={styles.qualitySub}>Cooked on order</Text>
                 </View>
               </View>
 
               <View style={styles.qualityItem}>
                 <View style={[styles.qualityIconBox, { backgroundColor: '#FAF5FF' }]}>
-                  <Text style={styles.qualityEmoji}>👨‍🍳</Text>
+                  <SparkleIcon size={18} color="#7C3AED" />
                 </View>
                 <View style={styles.qualityTexts}>
-                  <Text style={styles.qualityTitle}>Chef's Secret</Text>
-                  <Text style={styles.qualitySub}>Signature recipe</Text>
+                  <Text style={styles.qualityTitle}>Signature</Text>
+                  <Text style={styles.qualitySub}>House recipe</Text>
                 </View>
               </View>
             </View>
@@ -566,7 +556,7 @@ export default function FoodDetailsScreen() {
               <View style={styles.attributeDivider} />
               <View style={styles.attributeCol}>
                 <Text style={styles.attributeLabel}>Spice Level</Text>
-                <Text style={styles.attributeVal}>{isVeg ? 'Medium 🌶️🌶️' : 'Spicy 🌶️🌶️🌶️'}</Text>
+                <Text style={styles.attributeVal}>{isVeg ? 'Medium' : 'Spicy'}</Text>
               </View>
               <View style={styles.attributeDivider} />
               <View style={styles.attributeCol}>

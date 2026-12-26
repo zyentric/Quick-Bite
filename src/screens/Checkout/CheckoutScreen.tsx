@@ -71,22 +71,30 @@ export default function CheckoutScreen() {
     }
   }, [savedAddresses, selectedAddressIndex]);
 
-  // Restaurant coordinates — Mumbai default
-  const RESTAURANT_LAT = 19.0760;
-  const RESTAURANT_LNG = 72.8777;
+  const destLat = selectedAddress?.latitude || 30.7046;
+  const destLng = selectedAddress?.longitude || 76.7179;
 
-  const destLat = selectedAddress?.latitude || 19.1136;
-  const destLng = selectedAddress?.longitude || 72.8697;
-  const distanceKm = getDistance(RESTAURANT_LAT, RESTAURANT_LNG, destLat, destLng);
+  // Use the actual restaurant coordinates from the cart item (fallback to local area if missing)
+  const firstRestLoc = (cartItems[0] as any)?.restaurant?.location;
+  const RESTAURANT_LAT = firstRestLoc?.latitude || destLat;
+  const RESTAURANT_LNG = firstRestLoc?.longitude || destLng;
+
+  const rawDistanceKm = getDistance(RESTAURANT_LAT, RESTAURANT_LNG, destLat, destLng);
+  const distanceKm =
+    typeof (cartItems[0] as any)?.restaurantDistanceKm === 'number'
+      ? (cartItems[0] as any).restaurantDistanceKm
+      : rawDistanceKm;
   
-  const estimatedDeliveryTime = Math.max(20, Math.ceil(20 + distanceKm * 4));
+  const estimatedDeliveryTime = Math.max(20, Math.ceil(20 + Math.min(distanceKm, 50) * 1.5));
   const estimatedArrivalTime = new Date(Date.now() + estimatedDeliveryTime * 60000).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   });
 
   const taxAndFees = cartItems.length > 0 ? 15.0 : 0;
-  const deliveryFee = cartItems.length > 0 ? (totalPrice > 499 ? 0 : calculateDeliveryFee(RESTAURANT_LAT, RESTAURANT_LNG, destLat, destLng)) : 0;
+  const computedDeliveryFee =
+    distanceKm <= 3 ? 25 : 25 + Math.round((Math.min(distanceKm, 50) - 3) * 5);
+  const deliveryFee = cartItems.length > 0 ? (totalPrice > 499 ? 0 : computedDeliveryFee) : 0;
   const finalTotal = totalPrice + taxAndFees + deliveryFee;
 
   const handleProceedToPayment = () => {

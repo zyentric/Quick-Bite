@@ -42,11 +42,11 @@ export default function LeaveReviewScreen() {
         setError(data.message || 'Failed to submit review.');
         return;
       }
+      navigation.goBack();
     } catch (e: any) {
       setError('Network error: ' + e.message);
     } finally {
       setSubmitting(false);
-      navigation.goBack();
     }
   };
 

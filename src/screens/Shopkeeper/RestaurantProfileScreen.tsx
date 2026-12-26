@@ -12,6 +12,8 @@ import {
   Platform,
   PermissionsAndroid,
   StatusBar,
+  Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -24,9 +26,16 @@ import { API_URL } from '../../config/api';
 import { authFetch } from '../../utils/authFetch';
 import { launchImageLibrary, launchCamera } from 'react-native-image-picker';
 import { Icons } from '../../constants/icons';
+import { CalendarIcon } from '../../components/icons';
 import { ChefHatIcon, StoreFrontIcon, CookingPanIcon, CheckmarkIcon, PlusIcon, GalleryUploadIcon, CameraPhotoIcon } from '../../components/icons/ShopkeeperIcons';
 import { CardPaymentIcon, ShieldCheckIcon, LocationPinIcon } from '../../components/icons/DeliveryIcons';
 import CustomAlert from '../../components/CustomAlert';
+import DobCalendarModal from '../../components/common/DobCalendarModal';
+
+const extractPhone10 = (raw?: string) => {
+  const digits = (raw || '').replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
 
 type RestaurantProfileNavProp = NativeStackNavigationProp<RootStackParamList, 'RestaurantProfile'>;
 
@@ -67,16 +76,22 @@ export default function RestaurantProfileScreen() {
   const [imageUrl, setImageUrl] = useState(
     'https://images.unsplash.com/photo-1585937421612-70a008356fbe?q=80&w=800&auto=format&fit=crop'
   );
-  const [phone, setPhone] = useState(userProfile?.phone || '');
+  const [phone, setPhone] = useState(extractPhone10(userProfile?.phone));
+  const [dob, setDob] = useState(userProfile?.dob || '');
+  const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [address, setAddress] = useState(
-    userProfile?.savedAddresses?.[0]?.addressLine1 || '12 Spice Garden Lane, 100ft Road, Indiranagar, Bangalore'
+    userProfile?.savedAddresses?.[0]?.addressLine1 || ''
   );
-  const [latitude, setLatitude] = useState<number | null>(12.9352);
-  const [longitude, setLongitude] = useState<number | null>(77.6245);
+  const [latitude, setLatitude] = useState<number | null>(
+    userProfile?.savedAddresses?.[0]?.latitude ?? null
+  );
+  const [longitude, setLongitude] = useState<number | null>(
+    userProfile?.savedAddresses?.[0]?.longitude ?? null
+  );
   const [isOpen, setIsOpen] = useState(userProfile?.isOnline ?? true);
   const [prepTime, setPrepTime] = useState('20 mins');
-  const [fssaiLicense, setFssaiLicense] = useState('FSSAI-11223344556677');
-  const [upiId, setUpiId] = useState(userProfile?.bankDetails?.upiId || 'kitchen@upi');
+  const [fssaiLicense, setFssaiLicense] = useState('');
+  const [upiId, setUpiId] = useState(userProfile?.bankDetails?.upiId || '');
   const [accountNumber, setAccountNumber] = useState(userProfile?.bankDetails?.accountNumber || '');
   const [ifsc, setIfsc] = useState(userProfile?.bankDetails?.ifsc || '');
 
@@ -113,7 +128,8 @@ export default function RestaurantProfileScreen() {
             if (rest.cuisine) setCuisine(rest.cuisine);
             if (rest.image) setImageUrl(rest.image);
             if (rest.address) setAddress(rest.address);
-            if (rest.phone) setPhone(rest.phone);
+            if (rest.phone) setPhone(extractPhone10(rest.phone));
+            if (rest.deliveryTime) setPrepTime(rest.deliveryTime);
             if (rest.isOpen !== undefined) setIsOpen(rest.isOpen);
             if (rest.location?.latitude && rest.location?.longitude) {
               setLatitude(rest.location.latitude);
@@ -129,7 +145,8 @@ export default function RestaurantProfileScreen() {
     };
 
     if (userProfile) {
-      if (userProfile.phone) setPhone(userProfile.phone);
+      if (userProfile.phone) setPhone((prev) => prev || extractPhone10(userProfile.phone));
+      if (userProfile.dob) setDob(userProfile.dob);
       if (userProfile.bankDetails?.upiId) setUpiId(userProfile.bankDetails.upiId);
       if (userProfile.bankDetails?.accountNumber) setAccountNumber(userProfile.bankDetails.accountNumber);
       if (userProfile.bankDetails?.ifsc) setIfsc(userProfile.bankDetails.ifsc);
@@ -146,6 +163,11 @@ export default function RestaurantProfileScreen() {
   const requestAndroidLocationPermission = async () => {
     if (Platform.OS !== 'android') return true;
     try {
+      const alreadyGranted = await PermissionsAndroid.check(
+        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
+      );
+      if (alreadyGranted) return true;
+
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
         {
@@ -156,6 +178,16 @@ export default function RestaurantProfileScreen() {
           buttonPositive: 'Allow',
         }
       );
+      if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        Alert.alert(
+          'Location Permission Blocked',
+          'Please enable Location permission in App Settings to auto-detect your kitchen GPS coordinates.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+      }
       return granted === PermissionsAndroid.RESULTS.GRANTED;
     } catch (err) {
       console.warn(err);
@@ -378,18 +410,32 @@ export default function RestaurantProfileScreen() {
   const handleTakePhoto = async () => {
     try {
       if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.CAMERA,
-          {
-            title: 'Camera Permission',
-            message: 'QuickBite requires camera access to capture your restaurant storefront banner.',
-            buttonPositive: 'Allow',
-            buttonNegative: 'Cancel',
+        const alreadyGranted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+        if (!alreadyGranted) {
+          const granted = await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.CAMERA,
+            {
+              title: 'Camera Permission',
+              message: 'QuickBite requires camera access to capture your restaurant storefront banner.',
+              buttonPositive: 'Allow',
+              buttonNegative: 'Cancel',
+            }
+          );
+          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+            if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+              Alert.alert(
+                'Camera Permission Blocked',
+                'Please enable Camera permission in App Settings to take a photo.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Open Settings', onPress: () => Linking.openSettings() },
+                ]
+              );
+            } else {
+              showAlert('Permission Required', 'Camera permission is needed to take a photo.');
+            }
+            return;
           }
-        );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          showAlert('Permission Required', 'Camera permission is needed to take a photo.');
-          return;
         }
       }
 
@@ -440,6 +486,14 @@ export default function RestaurantProfileScreen() {
       showAlert('Required', 'Please enter or auto-fetch your kitchen address for customer proximity.');
       return;
     }
+    if (phone.trim() && phone.trim().length !== 10) {
+      showAlert('Invalid Phone', 'Please enter a valid 10-digit contact phone number.');
+      return;
+    }
+    if (upiId.trim() && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId.trim())) {
+      showAlert('Invalid UPI ID', 'Please enter a valid UPI ID (e.g. name@bank).');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -450,6 +504,7 @@ export default function RestaurantProfileScreen() {
         image: imageUrl.trim(),
         address: address.trim(),
         phone: phone.trim(),
+        deliveryTime: prepTime || undefined,
         isOpen,
         isAcceptingOrders: isOpen,
         location: {
@@ -459,21 +514,29 @@ export default function RestaurantProfileScreen() {
       };
 
       if (restaurantId) {
-        await authFetch(`${API_URL}/restaurants/${restaurantId}`, {
+        const updateRes = await authFetch(`${API_URL}/restaurants/${restaurantId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(restPayload),
         });
+        if (!updateRes.ok) {
+          const err = await updateRes.json().catch(() => ({}));
+          showAlert('Update Failed', err.message || 'Could not update restaurant details.');
+          return;
+        }
       } else {
         const createRes = await authFetch(`${API_URL}/restaurants`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(restPayload),
         });
-        if (createRes.ok) {
-          const newRest = await createRes.json();
-          setRestaurantId(newRest.id || newRest._id);
+        if (!createRes.ok) {
+          const err = await createRes.json().catch(() => ({}));
+          showAlert('Creation Failed', err.message || 'Could not create restaurant.');
+          return;
         }
+        const newRest = await createRes.json();
+        setRestaurantId(newRest.id || newRest._id);
       }
 
       // 2. Save User Profile operational & settlement details
@@ -483,6 +546,7 @@ export default function RestaurantProfileScreen() {
         body: JSON.stringify({
           name: storeName.trim(),
           phone: phone.trim(),
+          dob: dob || undefined,
           isOnline: isOpen,
           bankDetails: {
             accountNumber: accountNumber.trim(),
@@ -697,11 +761,24 @@ export default function RestaurantProfileScreen() {
             <TextInput
               style={styles.textInput}
               value={phone}
-              onChangeText={setPhone}
-              placeholder="+91 9876543211"
+              onChangeText={(text) => setPhone(text.replace(/[^0-9]/g, '').slice(0, 10))}
+              placeholder="9876543211"
               placeholderTextColor={colors.textMuted}
-              keyboardType="phone-pad"
+              keyboardType="number-pad"
+              maxLength={10}
             />
+
+            <Text style={styles.inputLabel}>Owner Date of Birth</Text>
+            <TouchableOpacity
+              style={[styles.textInput, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50 }]}
+              onPress={() => setCalendarModalVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={{ fontSize: 15, fontWeight: '500', color: dob ? colors.text : colors.textMuted }}>
+                {dob || 'Select Date of Birth'}
+              </Text>
+              <CalendarIcon size={18} color="#FFC72C" />
+            </TouchableOpacity>
           </View>
 
           {/* 4. Physical Address with GPS Auto-Fetch */}
@@ -888,6 +965,13 @@ export default function RestaurantProfileScreen() {
           <View style={{ height: 40 }} />
         </ScrollView>
       )}
+
+      <DobCalendarModal
+        visible={calendarModalVisible}
+        initialDob={dob}
+        onClose={() => setCalendarModalVisible(false)}
+        onConfirm={(val) => setDob(val)}
+      />
     </SafeAreaView>
   );
 }

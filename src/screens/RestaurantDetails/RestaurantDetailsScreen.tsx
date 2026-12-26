@@ -109,8 +109,11 @@ export default function RestaurantDetailsScreen() {
           }
         }
 
-        // Fallback: load all menu items from /menu-items
-        const fallback = await fetch(`${API_URL}/menu-items`);
+        // Fallback: load menu items for this restaurant from /menu-items/restaurant/:id
+        const restId = restaurant.id || (restaurant as any)._id;
+        const fallback = await fetch(
+          restId ? `${API_URL}/menu-items/restaurant/${restId}` : `${API_URL}/menu-items`
+        );
         if (fallback.ok) {
           const data = await fallback.json();
           const list = Array.isArray(data) ? data : data?.items || [];
@@ -326,15 +329,19 @@ export default function RestaurantDetailsScreen() {
             <View style={styles.metricsRow}>
               <View style={styles.metricItem}>
                 <Image source={Icons.order} style={styles.metricIcon} />
-                <Text style={styles.metricText}>20–35 min</Text>
+                <Text style={styles.metricText}>{restaurant.deliveryTime || '25–35 min'}</Text>
               </View>
               <View style={styles.metricDot} />
               <View style={styles.metricItem}>
                 <Image source={Icons.deliverymen} style={styles.metricIcon} />
-                <Text style={styles.metricFreeDelivery}>Free Delivery</Text>
+                <Text style={styles.metricFreeDelivery}>
+                  {restaurant.isOpen === false ? 'Currently Closed' : 'Free Delivery'}
+                </Text>
               </View>
               <View style={styles.metricDot} />
-              <Text style={styles.metricDistance}>2.5 km away</Text>
+              <Text style={styles.metricDistance}>
+                {typeof restaurant.distanceKm === 'number' ? `${restaurant.distanceKm} km away` : 'Nearby'}
+              </Text>
             </View>
           </View>
 

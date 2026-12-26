@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,9 @@ import {
   Modal,
   StatusBar,
   Alert,
+  Switch,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -17,7 +19,12 @@ import { RootStackParamList } from '../../../types';
 import { useThemeColors, ThemeColors } from '../../../theme/colors';
 import { useAppTheme } from '../../../context/ThemeContext';
 import { useUser } from '../../../context/UserContext';
+import { API_URL } from '../../../config/api';
+import { authFetch } from '../../../utils/authFetch';
 import { DocumentIcon, ShieldCheckIcon, LockIcon } from '../../../components/icons';
+import { FingerprintIcon } from '../../../components/VectorIcons';
+import { isBiometricAvailable, authenticateWithBiometrics } from '../../../utils/biometricAuth';
+import safeStorage from '../../../utils/storage';
 import AppFooter from '../../../components/common/AppFooter';
 
 type SettingsNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Settings'>;
@@ -28,8 +35,68 @@ export default function SettingsScreen() {
   const styles = getStyles(colors);
 
   const { themePreference, setThemePreference } = useAppTheme();
-  const { logout } = useUser();
+  const { logout, userProfile, role, userId } = useUser();
   const [themeModalVisible, setThemeModalVisible] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+
+  useEffect(() => {
+    safeStorage
+      .getItem('@quickbite_biometric_creds')
+      .then((val) => {
+        setBiometricEnabled(Boolean(val));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleBiometric = async (nextVal: boolean) => {
+    if (!nextVal) {
+      await safeStorage.removeItem('@quickbite_biometric_creds').catch(() => {});
+      setBiometricEnabled(false);
+      Alert.alert('Biometric Disabled', 'Biometric quick sign-in has been turned off.');
+      return;
+    }
+
+    const availability = await isBiometricAvailable();
+    if (!availability.available) {
+      Alert.alert(
+        'Biometric Not Set Up',
+        'No fingerprint or face lock is enrolled on this phone. Please enable fingerprint/face unlock in your Device Settings → Security first.'
+      );
+      return;
+    }
+
+    const authRes = await authenticateWithBiometrics(
+      'Enable Biometric Sign-In',
+      'Verify your fingerprint or face to enable quick login'
+    );
+    if (!authRes.success) {
+      if (!authRes.cancelled && authRes.error) {
+        Alert.alert('Verification Failed', authRes.error);
+      }
+      return;
+    }
+
+    const storedRefreshToken = (await AsyncStorage.getItem('refreshToken')) || '';
+    const storedToken = (await AsyncStorage.getItem('userToken')) || '';
+    if (!storedRefreshToken && !storedToken) {
+      Alert.alert('Login Required', 'Please sign in again to link your session to biometric login.');
+      return;
+    }
+
+    await safeStorage.setItem(
+      '@quickbite_biometric_creds',
+      JSON.stringify({
+        email: userProfile?.email || '',
+        role: userProfile?.role || role || 'customer',
+        userId: userProfile?.id || (userProfile as any)?._id || userId || null,
+        name: userProfile?.name || '',
+        refreshToken: storedRefreshToken,
+        accessToken: storedToken,
+      })
+    );
+    setBiometricEnabled(true);
+    Alert.alert('Biometric Enabled', 'You can now sign in using your fingerprint or face on the Login screen.');
+  };
 
   const handleDeleteAccount = () => {
     Alert.alert(
@@ -41,6 +108,17 @@ export default function SettingsScreen() {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
+            try {
+              const res = await authFetch(`${API_URL}/users/profile`, { method: 'DELETE' });
+              if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                Alert.alert('Error', data.message || 'Could not delete account.');
+                return;
+              }
+            } catch {
+              Alert.alert('Network Error', 'Unable to reach server to delete account.');
+              return;
+            }
             navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
             logout().catch(() => {});
           },
@@ -176,6 +254,25 @@ export default function SettingsScreen() {
                 {index < accountSettings.length - 1 && <View style={styles.rowDivider} />}
               </React.Fragment>
             ))}
+
+            <View style={styles.rowDivider} />
+            <View style={styles.settingRow}>
+              <View style={[styles.iconCircle, { backgroundColor: 'rgba(232, 93, 34, 0.12)' }]}>
+                <FingerprintIcon size={20} color={colors.primary} />
+              </View>
+              <View style={styles.settingTextContainer}>
+                <Text style={styles.settingTitle}>Biometric Sign-In</Text>
+                <Text style={styles.settingSubtitle}>
+                  {biometricEnabled ? 'Enabled for quick login' : 'Use fingerprint or face unlock'}
+                </Text>
+              </View>
+              <Switch
+                value={biometricEnabled}
+                onValueChange={handleToggleBiometric}
+                trackColor={{ false: colors.border, true: colors.primary + '80' }}
+                thumbColor={biometricEnabled ? colors.primary : '#F4F4F5'}
+              />
+            </View>
           </View>
 
           {/* Section: Legal & Policies */}

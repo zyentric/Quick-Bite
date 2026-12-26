@@ -259,15 +259,18 @@ export default function MyOrdersScreen() {
           const dishRating = (isObj && typeof item.menuItem.rating === 'number') ? item.menuItem.rating : 4.8;
           const dishCat = (isObj && item.menuItem.category) ? item.menuItem.category : 'Special';
 
-          addToCart({
-            id: dishId,
-            name: dishName,
-            price: dishPrice,
-            description: dishDesc,
-            image: dishImg,
-            rating: dishRating,
-            category: dishCat,
-          });
+          const qty = item.quantity || 1;
+          for (let i = 0; i < qty; i++) {
+            addToCart({
+              id: dishId,
+              name: dishName,
+              price: dishPrice,
+              description: dishDesc,
+              image: dishImg,
+              rating: dishRating,
+              category: dishCat,
+            });
+          }
         }
       });
     }
@@ -397,8 +400,8 @@ export default function MyOrdersScreen() {
                 onPress={() =>
                   navigation.navigate('DeliveryTime', {
                     orderId: order.id,
-                    destLat: order.deliveryAddress?.lat,
-                    destLng: order.deliveryAddress?.lng,
+                    destLat: (order.deliveryAddress as any)?.latitude ?? order.deliveryAddress?.lat,
+                    destLng: (order.deliveryAddress as any)?.longitude ?? order.deliveryAddress?.lng,
                     addressLabel: order.deliveryAddress?.label || order.deliveryAddress?.address,
                     initialPin: order.deliveryPin,
                   })

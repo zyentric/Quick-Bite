@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, Image } from 'react-native';
-import { StarIcon, ClockIcon } from '../icons';
+import { StarIcon, ClockIcon, PhoneCallIcon, ChatBubbleIcon } from '../icons';
+import { BikeIcon } from '../VectorIcons';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 
 interface TrackingRiderCardProps {
@@ -10,6 +11,7 @@ interface TrackingRiderCardProps {
   vehicleInfo?: string;
   profilePicture?: string;
   isAssigned?: boolean;
+  isCompleted?: boolean;
 }
 
 export default function TrackingRiderCard({
@@ -19,6 +21,7 @@ export default function TrackingRiderCard({
   vehicleInfo = 'Delivery Partner',
   profilePicture,
   isAssigned = true,
+  isCompleted = false,
 }: TrackingRiderCardProps) {
   const colors = useThemeColors();
   const styles = getStyles(colors);
@@ -51,7 +54,7 @@ export default function TrackingRiderCard({
           <Image source={{ uri: profilePicture }} style={styles.riderAvatarImg} />
         ) : (
           <View style={styles.riderAvatar}>
-            <Text style={styles.riderAvatarText}>🛵</Text>
+            <BikeIcon color={colors.primary} size={22} />
           </View>
         )}
         <View style={styles.riderInfoCol}>
@@ -76,26 +79,34 @@ export default function TrackingRiderCard({
         </View>
       </View>
 
-      {/* Quick Contact Buttons */}
-      <View style={styles.contactRow}>
-        <TouchableOpacity
-          style={[styles.callButton, !displayPhone && { opacity: 0.5 }]}
-          onPress={() => displayPhone && Linking.openURL(`tel:${displayPhone}`)}
-          activeOpacity={0.8}
-          disabled={!displayPhone}
-        >
-          <Text style={styles.callButtonText}>📞 Call Partner</Text>
-        </TouchableOpacity>
+      {/* Quick Contact Buttons (hidden once order is delivered/cancelled) */}
+      {!isCompleted ? (
+        <View style={styles.contactRow}>
+          <TouchableOpacity
+            style={[styles.callButton, !displayPhone && { opacity: 0.5 }]}
+            onPress={() => displayPhone && Linking.openURL(`tel:${displayPhone}`)}
+            activeOpacity={0.8}
+            disabled={!displayPhone}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <PhoneCallIcon size={15} color="#FFFFFF" />
+              <Text style={styles.callButtonText}>Call Partner</Text>
+            </View>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.msgButton, !displayPhone && { opacity: 0.5 }]}
-          onPress={() => displayPhone && Linking.openURL(`sms:${displayPhone}`)}
-          activeOpacity={0.8}
-          disabled={!displayPhone}
-        >
-          <Text style={styles.msgButtonText}>💬 Message</Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={[styles.msgButton, !displayPhone && { opacity: 0.5 }]}
+            onPress={() => displayPhone && Linking.openURL(`sms:${displayPhone}`)}
+            activeOpacity={0.8}
+            disabled={!displayPhone}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <ChatBubbleIcon size={15} color={colors.primary} />
+              <Text style={styles.msgButtonText}>Message</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      ) : null}
     </View>
   );
 }

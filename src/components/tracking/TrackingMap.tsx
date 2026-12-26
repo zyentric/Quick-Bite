@@ -1,5 +1,6 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useRef, useState, useEffect } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Modal } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 
@@ -8,6 +9,9 @@ interface TrackingMapProps {
   startLng: number;
   destLat: number;
   destLng: number;
+  orderStatus?: string;
+  driverLat?: number;
+  driverLng?: number;
 }
 
 const getMapHtml = (
@@ -124,44 +128,45 @@ export default function TrackingMap({
   startLng,
   destLat,
   destLng,
+  orderStatus = 'Placed',
+  driverLat,
+  driverLng,
 }: TrackingMapProps) {
   const colors = useThemeColors();
   const styles = getStyles(colors);
   const webViewRef = useRef<any>(null);
+  const fullWebViewRef = useRef<any>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [fullMapReady, setFullMapReady] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
 
-  // Simulation of driver movement along route
-  const animIntervalRef = useRef<any>(null);
-  const currentStepRef = useRef(0);
-  const totalSteps = 45;
+  const syncMarker = (ref: any, ready: boolean) => {
+    if (!ready) return;
 
-  const startAnimation = useCallback(() => {
-    if (animIntervalRef.current) clearInterval(animIntervalRef.current);
-    currentStepRef.current = 0;
+    let targetLat = startLat;
+    let targetLng = startLng;
 
-    animIntervalRef.current = setInterval(() => {
-      if (currentStepRef.current <= totalSteps) {
-        const progress = currentStepRef.current / totalSteps;
-        const lat = startLat + (destLat - startLat) * progress;
-        const lng = startLng + (destLng - startLng) * progress;
-        webViewRef.current?.postMessage(
-          JSON.stringify({ type: 'UPDATE_LOCATION', lat, lng })
-        );
-        currentStepRef.current++;
-      } else {
-        clearInterval(animIntervalRef.current);
-      }
-    }, 1200);
-  }, [startLat, startLng, destLat, destLng]);
+    if (orderStatus === 'Delivered') {
+      targetLat = destLat;
+      targetLng = destLng;
+    } else if (typeof driverLat === 'number' && typeof driverLng === 'number') {
+      targetLat = driverLat;
+      targetLng = driverLng;
+    }
+
+    ref.current?.postMessage(
+      JSON.stringify({ type: 'UPDATE_LOCATION', lat: targetLat, lng: targetLng })
+    );
+  };
+
+  // Sync marker position with real driver GPS or actual order status (no fake auto-movement)
+  useEffect(() => {
+    syncMarker(webViewRef, mapReady);
+  }, [mapReady, orderStatus, driverLat, driverLng, startLat, startLng, destLat, destLng]);
 
   useEffect(() => {
-    if (mapReady) {
-      startAnimation();
-    }
-    return () => {
-      if (animIntervalRef.current) clearInterval(animIntervalRef.current);
-    };
-  }, [mapReady, startAnimation]);
+    syncMarker(fullWebViewRef, fullMapReady);
+  }, [fullMapReady, orderStatus, driverLat, driverLng, startLat, startLng, destLat, destLng]);
 
   const onWebViewMessage = (event: any) => {
     try {
@@ -172,40 +177,108 @@ export default function TrackingMap({
     } catch (e) {}
   };
 
-  const handleRecenter = () => {
-    webViewRef.current?.postMessage(JSON.stringify({ type: 'RECENTER' }));
+  const onFullWebViewMessage = (event: any) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data);
+      if (data.type === 'MAP_READY') {
+        setFullMapReady(true);
+      }
+    } catch (e) {}
   };
 
-  return (
-    <View style={styles.mapContainer}>
-      <WebView
-        ref={webViewRef}
-        originWhitelist={['*']}
-        source={{
-          html: getMapHtml(startLat, startLng, destLat, destLng),
-        }}
-        style={styles.mapWebView}
-        scrollEnabled={false}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        onMessage={onWebViewMessage}
-        onError={() => console.warn('WebView error')}
-      />
-      {!mapReady && (
-        <View style={styles.mapLoader}>
-          <ActivityIndicator color={colors.primary} size="small" />
-          <Text style={styles.mapLoaderText}>Connecting GPS Map...</Text>
-        </View>
-      )}
+  const handleRecenter = () => {
+    webViewRef.current?.postMessage(JSON.stringify({ type: 'RECENTER' }));
+    fullWebViewRef.current?.postMessage(JSON.stringify({ type: 'RECENTER' }));
+  };
 
-      <TouchableOpacity
-        style={styles.recenterFab}
-        onPress={handleRecenter}
-        activeOpacity={0.85}
+  const mapHtml = getMapHtml(startLat, startLng, destLat, destLng);
+
+  return (
+    <>
+      <View style={styles.mapContainer}>
+        <WebView
+          ref={webViewRef}
+          originWhitelist={['*']}
+          source={{ html: mapHtml }}
+          style={styles.mapWebView}
+          scrollEnabled={false}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          onMessage={onWebViewMessage}
+          onError={() => console.warn('WebView error')}
+        />
+        {!mapReady && (
+          <View style={styles.mapLoader}>
+            <ActivityIndicator color={colors.primary} size="small" />
+            <Text style={styles.mapLoaderText}>Connecting GPS Map...</Text>
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={styles.expandFab}
+          onPress={() => setIsFullScreen(true)}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.expandFabText}>⤢ Full Screen</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.recenterFab}
+          onPress={handleRecenter}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.recenterFabText}>Recenter</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Full Screen Interactive Map Modal */}
+      <Modal
+        visible={isFullScreen}
+        animationType="slide"
+        onRequestClose={() => setIsFullScreen(false)}
       >
-        <Text style={styles.recenterFabText}>🎯 Recenter</Text>
-      </TouchableOpacity>
-    </View>
+        <SafeAreaView style={styles.fullScreenContainer} edges={['top', 'bottom']}>
+          <View style={styles.fullScreenHeader}>
+            <Text style={styles.fullScreenTitle}>Live Delivery Map</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={styles.fullHeaderBtn}
+                onPress={handleRecenter}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.fullHeaderBtnText}>Recenter</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.fullHeaderBtn, { backgroundColor: colors.primary }]}
+                onPress={() => setIsFullScreen(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.fullHeaderBtnText, { color: '#FFFFFF' }]}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View style={{ flex: 1, position: 'relative' }}>
+            <WebView
+              ref={fullWebViewRef}
+              originWhitelist={['*']}
+              source={{ html: mapHtml }}
+              style={styles.mapWebView}
+              scrollEnabled={true}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
+              onMessage={onFullWebViewMessage}
+            />
+            {!fullMapReady && (
+              <View style={styles.mapLoader}>
+                <ActivityIndicator color={colors.primary} size="small" />
+                <Text style={styles.mapLoaderText}>Loading Full Map...</Text>
+              </View>
+            )}
+          </View>
+        </SafeAreaView>
+      </Modal>
+    </>
   );
 }
 
@@ -213,7 +286,7 @@ const getStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     mapContainer: {
       width: '100%',
-      height: 230,
+      height: 280,
       borderRadius: 22,
       overflow: 'hidden',
       marginBottom: 16,
@@ -257,6 +330,55 @@ const getStyles = (colors: ThemeColors) =>
       elevation: 4,
     },
     recenterFabText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    expandFab: {
+      position: 'absolute',
+      top: 12,
+      right: 12,
+      backgroundColor: '#FFFFFF',
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 20,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.15,
+      shadowRadius: 4,
+      elevation: 4,
+    },
+    expandFabText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: colors.primary,
+    },
+    fullScreenContainer: {
+      flex: 1,
+      backgroundColor: colors.background,
+    },
+    fullScreenHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      backgroundColor: colors.surface,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.border,
+    },
+    fullScreenTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: colors.text,
+    },
+    fullHeaderBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 16,
+      backgroundColor: colors.inputBackground,
+    },
+    fullHeaderBtnText: {
       fontSize: 12,
       fontWeight: '800',
       color: colors.text,

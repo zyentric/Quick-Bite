@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Image, Modal, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ScrollView, Image, StatusBar, PermissionsAndroid, Platform, Alert, Linking } from 'react-native';
+import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -8,10 +9,11 @@ import { useThemeColors, ThemeColors } from '../../../theme/colors';
 import { useUser } from '../../../context/UserContext';
 import { API_URL } from '../../../config/api';
 import { authFetch } from '../../../utils/authFetch';
-import { LockIcon, CameraIcon } from '../../../components/icons';
+import { LockIcon, CameraIcon, CalendarIcon } from '../../../components/icons';
 import Icons from '../../../constants/icons';
 import CustomLoader from '../../../components/CustomLoader';
 import CustomAlert from '../../../components/CustomAlert';
+import DobCalendarModal from '../../../components/common/DobCalendarModal';
 
 type MyProfileNavigationProp = NativeStackNavigationProp<RootStackParamList, 'MyProfile'>;
 
@@ -22,28 +24,42 @@ const getInitials = (name: string) => {
   return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
 };
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export default function MyProfileScreen() {
   const navigation = useNavigation<MyProfileNavigationProp>();
   const colors = useThemeColors();
   const styles = getStyles(colors);
   const { userId, userProfile, refreshUserProfile, isAuthenticated } = useUser();
 
+  const extractPhone10 = (raw?: string) => {
+    const digits = (raw || '').replace(/\D/g, '');
+    return digits.length > 10 ? digits.slice(-10) : digits;
+  };
+
   const [fullName, setFullName] = useState(userProfile?.name || '');
   const [email, setEmail] = useState(userProfile?.email || '');
   const [profilePicture, setProfilePicture] = useState(userProfile?.profilePicture || '');
   const [dob, setDob] = useState(userProfile?.dob || '');
-  const [phone, setPhone] = useState(userProfile?.phone || '');
+  const [phone, setPhone] = useState(extractPhone10(userProfile?.phone));
 
-  const handleDobChange = (text: string) => {
-    const cleaned = text.replace(/\D/g, '');
-    let formatted = cleaned;
-    if (cleaned.length > 2) {
-      formatted = cleaned.substring(0, 2) + ' / ' + cleaned.substring(2);
+  useEffect(() => {
+    if (userProfile) {
+      setFullName(userProfile.name || '');
+      setEmail(userProfile.email || '');
+      setProfilePicture(userProfile.profilePicture || '');
+      setDob(userProfile.dob || '');
+      setPhone(extractPhone10(userProfile.phone));
     }
-    if (cleaned.length > 4) {
-      formatted = cleaned.substring(0, 2) + ' / ' + cleaned.substring(2, 4) + ' / ' + cleaned.substring(4, 8);
-    }
-    setDob(formatted);
+  }, [userProfile]);
+
+  const [calendarModalVisible, setCalendarModalVisible] = useState(false);
+
+  const openDobCalendar = () => {
+    setCalendarModalVisible(true);
   };
   
   const [loading, setLoading] = useState(false);
@@ -79,6 +95,7 @@ export default function MyProfileScreen() {
           name: fullName,
           profilePicture: profilePicture,
           phone: phone,
+          dob: dob,
         })
       });
       if (res.ok) {
@@ -97,13 +114,96 @@ export default function MyProfileScreen() {
   };
 
   const openImageModal = () => {
-    setTempImageUrl(profilePicture);
-    setImageModalVisible(true);
+    Alert.alert(
+      'Update Profile Photo',
+      'Choose how you want to set your profile photo',
+      [
+        { text: 'Camera', onPress: handleTakePhoto },
+        { text: 'Phone Gallery', onPress: handlePickFromGallery },
+        ...(profilePicture
+          ? [{ text: 'Remove Photo', style: 'destructive' as const, onPress: () => setProfilePicture('') }]
+          : []),
+        { text: 'Cancel', style: 'cancel' },
+      ],
+      { cancelable: true }
+    );
   };
 
-  const saveImageUrl = () => {
-    setProfilePicture(tempImageUrl);
+  const handlePickFromGallery = async () => {
     setImageModalVisible(false);
+    try {
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        includeBase64: true,
+        maxWidth: 600,
+        maxHeight: 600,
+        quality: 0.7,
+      });
+      if (result.didCancel) return;
+      if (result.errorCode) {
+        showAlert('Gallery Error', result.errorMessage || 'Could not open photo library.');
+        return;
+      }
+      const asset = result.assets?.[0];
+      const imgData = asset?.base64
+        ? `data:${asset.type || 'image/jpeg'};base64,${asset.base64}`
+        : asset?.uri || '';
+      if (imgData) setProfilePicture(imgData);
+    } catch (err: any) {
+      showAlert('Gallery Error', err?.message || 'Unable to select photo.');
+    }
+  };
+
+  const handleTakePhoto = async () => {
+    setImageModalVisible(false);
+    try {
+      if (Platform.OS === 'android') {
+        const alreadyGranted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+        if (!alreadyGranted) {
+          const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+            title: 'Camera Permission',
+            message: 'QuickBite needs access to your camera so you can take a profile photo.',
+            buttonPositive: 'Allow',
+            buttonNegative: 'Cancel',
+          });
+          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+            if (granted === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+              Alert.alert(
+                'Camera Permission Blocked',
+                'Please enable Camera permission in App Settings to take a photo.',
+                [
+                  { text: 'Cancel', style: 'cancel' },
+                  { text: 'Open Settings', onPress: () => Linking.openSettings() },
+                ]
+              );
+            } else {
+              showAlert('Permission Required', 'Camera permission is required to take a profile photo.');
+            }
+            return;
+          }
+        }
+      }
+      const result = await launchCamera({
+        mediaType: 'photo',
+        cameraType: 'front',
+        includeBase64: true,
+        maxWidth: 600,
+        maxHeight: 600,
+        quality: 0.7,
+      });
+      if (result.didCancel) return;
+      if (result.errorCode) {
+        showAlert('Camera Error', result.errorMessage || 'Could not launch camera.');
+        return;
+      }
+      const asset = result.assets?.[0];
+      const imgData = asset?.base64
+        ? `data:${asset.type || 'image/jpeg'};base64,${asset.base64}`
+        : asset?.uri || '';
+      if (imgData) setProfilePicture(imgData);
+    } catch (err: any) {
+      showAlert('Camera Error', err?.message || 'Unable to open camera.');
+    }
   };
 
   return (
@@ -152,8 +252,13 @@ export default function MyProfileScreen() {
                   </Text>
                 </View>
               )}
-              <TouchableOpacity style={styles.cameraIconContainer} onPress={openImageModal}>
-                <CameraIcon size={16} color="#FFFFFF" />
+              <TouchableOpacity
+                style={styles.cameraIconContainer}
+                onPress={openImageModal}
+                activeOpacity={0.8}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <CameraIcon size={17} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
 
@@ -168,13 +273,16 @@ export default function MyProfileScreen() {
 
             <View style={styles.formGroup}>
               <Text style={styles.label}>Date of Birth</Text>
-              <TextInput 
-                style={styles.textInput}
-                value={dob}
-                onChangeText={handleDobChange}
-                keyboardType="number-pad"
-                maxLength={14}
-              />
+              <TouchableOpacity
+                style={[styles.textInput, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: 54 }]}
+                onPress={openDobCalendar}
+                activeOpacity={0.8}
+              >
+                <Text style={{ fontSize: 16, fontWeight: '500', color: dob ? colors.text : colors.textMuted }}>
+                  {dob || 'Select Date of Birth'}
+                </Text>
+                <CalendarIcon size={18} color={colors.primary} />
+              </TouchableOpacity>
             </View>
 
             <View style={styles.formGroup}>
@@ -192,8 +300,9 @@ export default function MyProfileScreen() {
               <TextInput 
                 style={styles.textInput}
                 value={phone}
-                onChangeText={(text) => setPhone(text.replace(/[^0-9]/g, ''))}
+                onChangeText={(text) => setPhone(text.replace(/[^0-9]/g, '').slice(0, 10))}
                 keyboardType="number-pad"
+                maxLength={10}
               />
             </View>
 
@@ -207,35 +316,13 @@ export default function MyProfileScreen() {
         )}
       </View>
 
-      {/* Profile Picture URL Editor Modal */}
-      <Modal
-        visible={imageModalVisible}
-        transparent={true}
-        animationType="fade"
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Change Profile Picture URL</Text>
-            <TextInput 
-              style={styles.modalInput}
-              placeholder="Paste Image URL here"
-              placeholderTextColor="#999"
-              value={tempImageUrl}
-              onChangeText={setTempImageUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <View style={styles.modalButtonsRow}>
-              <TouchableOpacity style={styles.modalBtnCancel} onPress={() => setImageModalVisible(false)}>
-                <Text style={styles.modalBtnCancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.modalBtnConfirm} onPress={saveImageUrl}>
-                <Text style={styles.modalBtnConfirmText}>Save</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      {/* DOB Calendar Picker Modal */}
+      <DobCalendarModal
+        visible={calendarModalVisible}
+        initialDob={dob}
+        onClose={() => setCalendarModalVisible(false)}
+        onConfirm={(val) => setDob(val)}
+      />
     </SafeAreaView>
   );
 }
@@ -293,16 +380,21 @@ const getStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   cameraIconContainer: {
     position: 'absolute',
-    bottom: -10,
-    right: -10,
+    bottom: -6,
+    right: -6,
     backgroundColor: colors.primary,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 3,
-    borderColor: '#fff',
+    borderWidth: 2.5,
+    borderColor: colors.background,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 5,
   },
   cameraIcon: {
     fontSize: 14,

@@ -6,6 +6,8 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../types';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 import RatingBottomSheet from '../../components/RatingBottomSheet';
+import { StarIcon } from '../../components/icons';
+import { DeliveryBikeIcon } from '../../components/icons/DeliveryIcons';
 
 type OrderConfirmedNavigationProp = NativeStackNavigationProp<RootStackParamList, 'OrderConfirmed'>;
 type OrderConfirmedRouteProp = RouteProp<RootStackParamList, 'OrderConfirmed'>;
@@ -53,7 +55,10 @@ export default function OrderConfirmedScreen() {
         </Text>
 
         <TouchableOpacity onPress={trackOrder} style={styles.trackButton} activeOpacity={0.8}>
-          <Text style={styles.trackButtonText}>Track My Order 🛵</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <DeliveryBikeIcon size={18} color="#FFFFFF" />
+            <Text style={styles.trackButtonText}>Track My Order</Text>
+          </View>
         </TouchableOpacity>
 
         {/* Optional quick rate experience pill */}
@@ -62,7 +67,10 @@ export default function OrderConfirmedScreen() {
           style={styles.rateExperienceBtn}
           activeOpacity={0.75}
         >
-          <Text style={styles.rateExperienceText}>⭐ Rate Ordering Experience</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <StarIcon size={15} color="#F59E0B" />
+            <Text style={styles.rateExperienceText}>Rate Ordering Experience</Text>
+          </View>
         </TouchableOpacity>
       </View>
 

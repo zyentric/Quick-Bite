@@ -157,6 +157,8 @@ export default function ChatScreen() {
           prev.map((m) => (m._id === tempId ? { ...saved, _id: saved._id } : m))
         );
       } else {
+        setMessages((prev) => prev.filter((m) => m._id !== tempId));
+        setInputText(textToSend);
         showToast({
           type: 'error',
           title: 'Message Not Sent',
@@ -164,6 +166,8 @@ export default function ChatScreen() {
         });
       }
     } catch (e: any) {
+      setMessages((prev) => prev.filter((m) => m._id !== tempId));
+      setInputText(textToSend);
       showToast({
         type: 'error',
         title: 'Network Error',

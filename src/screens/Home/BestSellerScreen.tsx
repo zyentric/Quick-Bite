@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList, MenuItem } from '../../types';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 import { useCart } from '../../context/CartContext';
+import { useUser } from '../../context/UserContext';
 import { API_URL } from '../../config/api';
 import FavoritesSkeleton, { FavoriteCardSkeleton } from '../../components/skeleton/FavoritesSkeleton';
 
@@ -30,6 +31,7 @@ export default function BestSellerScreen() {
   const colors = useThemeColors();
   const styles = getStyles(colors);
   const { addToCart } = useCart();
+  const { userProfile } = useUser();
 
   const [items, setItems] = useState<any[]>([]);
   const [page, setPage] = useState(1);
@@ -49,7 +51,14 @@ export default function BestSellerScreen() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/menu-items?page=${pageNum}&limit=10&sort=popular`);
+      const defaultAddr =
+        userProfile?.savedAddresses?.find((a: any) => a.isDefault) || userProfile?.savedAddresses?.[0];
+      const userLat = defaultAddr?.latitude || 12.9352;
+      const userLng = defaultAddr?.longitude || 77.6245;
+
+      const res = await fetch(
+        `${API_URL}/menu-items?page=${pageNum}&limit=10&sort=popular&latitude=${userLat}&longitude=${userLng}&radius=50`
+      );
       if (res.ok) {
         const data = await res.json();
         const rawList = Array.isArray(data) ? data : (data.items || []);

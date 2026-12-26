@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useThemeColors, ThemeColors } from '../../theme/colors';
 import {
   RestaurantIcon,
@@ -11,7 +11,6 @@ import {
   CheckCircleIcon,
   DeliveryBikeIcon,
 } from '../icons/DeliveryIcons';
-import { VegIcon, NonVegIcon } from '../icons/ShopkeeperIcons';
 
 export interface OrderFoodItem {
   name: string;
@@ -33,6 +32,7 @@ export interface DeliveryOrder {
   status: 'PendingPayment' | 'Placed' | 'Accepted' | 'Preparing' | 'ReadyForPickup' | 'OutForDelivery' | 'Delivered' | 'Cancelled';
   paymentStatus: 'Pending' | 'Paid' | 'Failed';
   totalAmount: number;
+  deliveryFee?: number;
   items: OrderFoodItem[];
   isAssignedToMe: boolean;
   createdAt?: string;
@@ -68,9 +68,10 @@ export default function DeliveryCard({
 }: DeliveryCardProps) {
   const colors = useThemeColors();
   const styles = getStyles(colors);
-  const [isExpanded, setIsExpanded] = useState(false);
 
   const isCOD = item.paymentStatus === 'Pending';
+  const partnerEarning = Number(item.deliveryFee ?? 50);
+  const totalPackageCount = (item.items || []).reduce((sum, it) => sum + (it.quantity || 1), 0);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -141,6 +142,17 @@ export default function DeliveryCard({
         </View>
       </View>
 
+      {/* Delivery Partner Payout Banner */}
+      <View style={styles.earningBanner}>
+        <DeliveryBikeIcon size={16} color="#065F46" />
+        <Text style={styles.earningBannerText}>
+          Your Delivery Earning: ₹{partnerEarning.toFixed(0)}
+        </Text>
+        <Text style={styles.packageCountPill}>
+          {totalPackageCount} {totalPackageCount === 1 ? 'item' : 'items'}
+        </Text>
+      </View>
+
       {/* Payment Method & Cash Alert Badge */}
       <View style={[styles.paymentBanner, isCOD ? styles.paymentBannerCOD : styles.paymentBannerPaid]}>
         {isCOD ? (
@@ -155,53 +167,10 @@ export default function DeliveryCard({
         </Text>
       </View>
 
-      {/* Expandable Order Items List */}
-      <TouchableOpacity
-        style={styles.itemsToggleRow}
-        onPress={() => setIsExpanded(!isExpanded)}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.itemsToggleText}>
-          {item.items.length} Food Item{item.items.length > 1 ? 's' : ''}{' '}
-          {isExpanded ? '(Hide Details)' : '(Verify Items)'}
-        </Text>
-      </TouchableOpacity>
-
-      {isExpanded && (
-        <View style={styles.itemsListContainer}>
-          {item.items.map((food, idx) => (
-            <View key={idx} style={styles.itemRow}>
-              {food.image ? (
-                <Image source={{ uri: food.image }} style={styles.foodThumb} />
-              ) : (
-                <View style={styles.foodThumbPlaceholder}>
-                  <RestaurantIcon size={14} color={colors.textMuted} />
-                </View>
-              )}
-              <View style={styles.vegIconContainer}>
-                {food.isVeg !== false ? <VegIcon size={12} /> : <NonVegIcon size={12} />}
-              </View>
-              <View style={styles.foodDetails}>
-                <Text style={styles.itemName} numberOfLines={1}>
-                  {food.name}
-                </Text>
-                {food.category ? (
-                  <Text style={styles.itemCategory}>{food.category}</Text>
-                ) : null}
-              </View>
-              <Text style={styles.itemQuantity}>{food.quantity}x</Text>
-              {food.price ? (
-                <Text style={styles.itemPrice}>₹{food.price * food.quantity}</Text>
-              ) : null}
-            </View>
-          ))}
-        </View>
-      )}
-
       {/* Card Action Buttons Bar */}
       <View style={styles.cardActionsBar}>
-        {/* Quick Call Button */}
-        {item.customerPhone ? (
+        {/* Quick Call & Chat only unlocked after claiming delivery and before completion */}
+        {!isAvailableTab && !isHistoryTab && item.isAssignedToMe && item.status !== 'Delivered' && item.status !== 'Cancelled' && item.customerPhone ? (
           <TouchableOpacity
             style={styles.quickActionBtn}
             onPress={() => onCallPress(item.customerPhone)}
@@ -222,8 +191,8 @@ export default function DeliveryCard({
           <Text style={styles.quickActionBtnText}>Maps</Text>
         </TouchableOpacity>
 
-        {/* Quick Chat Button */}
-        {onChatPress ? (
+        {/* Quick Chat Button (only after claiming delivery and before completion) */}
+        {!isAvailableTab && !isHistoryTab && item.isAssignedToMe && item.status !== 'Delivered' && item.status !== 'Cancelled' && onChatPress ? (
           <TouchableOpacity
             style={styles.quickActionBtn}
             onPress={() => onChatPress(item)}
@@ -495,5 +464,32 @@ const getStyles = (colors: ThemeColors) =>
       color: '#4B5563',
       fontWeight: '700',
       fontSize: 13,
+    },
+    earningBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(16, 185, 129, 0.35)',
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 12,
+      marginBottom: 8,
+    },
+    earningBannerText: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '800',
+      color: '#065F46',
+    },
+    packageCountPill: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: '#047857',
+      backgroundColor: 'rgba(16, 185, 129, 0.18)',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
     },
   });

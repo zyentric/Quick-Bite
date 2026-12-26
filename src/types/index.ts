@@ -154,15 +154,13 @@ export type RootStackParamList = {
   SignUp: undefined;
   SetPassword: undefined;
   Fingerprint: undefined;
-  MainTabs: { screen: 'Home' | 'FoodMenu' | 'Favorites' | 'Orders' | 'Help'; params?: Record<string, unknown> } | undefined;
+  MainTabs: { screen: 'Home' | 'Favorites' | 'FoodMenu' | 'Cart' | 'Orders'; params?: Record<string, unknown> } | undefined;
   ProfileMenu: undefined;
   MyProfile: undefined;
   DeliveryAddress: undefined;
   AddNewAddress: { addressToEdit?: DeliveryAddress; editIndex?: number } | undefined;
   PaymentMethods: undefined;
   AddCard: undefined;
-  ContactUs: undefined;
-  HelpFAQ: undefined;
   Settings: undefined;
   NotificationSetting: undefined;
   PasswordSetting: undefined;
@@ -211,6 +209,7 @@ export type RootStackParamList = {
   ShopkeeperDashboard: undefined;
   ShopkeeperOrderDetails: { orderId: string };
   RestaurantProfile: undefined;
+  ManageMenu: undefined;
 
   // Delivery Man Specific
   DeliveryDashboard: undefined;

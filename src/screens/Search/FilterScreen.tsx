@@ -707,7 +707,7 @@ export default function FilterScreen() {
               styles.bottomApplyBtn,
               matchingItems.length === 0 && !loadingData && styles.bottomApplyBtnEmpty,
             ]}
-            onPress={handleApply}
+            onPress={matchingItems.length === 0 && !loadingData ? handleResetAll : handleApply}
             activeOpacity={0.88}
           >
             <Text style={styles.bottomApplyText}>
